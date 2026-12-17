@@ -1,0 +1,11 @@
+.DS_Store
+.openai/
+.workbuddy/
+.wbapp_*
+node_modules/
+tests/captures/
+sim/report/
+*.zip
+*.mp4
+*.webm
+*.m4a

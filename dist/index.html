@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#051426">
+<meta name="color-scheme" content="dark">
+<title>夜航牌局 · Night Passage</title>
+<link rel="stylesheet" href="./theme.css">
+<script defer src="./fleet.js"></script>
+<script defer src="./art.js"></script>
+<script defer src="./fx.js"></script>
+<script defer src="./bridge.js"></script>
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+<radialGradient id="luna"><stop stop-color="#fffbd8"/><stop offset="1" stop-color="#ffe199"/></radialGradient>
+<linearGradient id="sky" x1="0" x2=".15" y1="0" y2="1"><stop stop-color="#101e4b"/><stop offset=".42" stop-color="#224978"/><stop offset=".63" stop-color="#638799"/><stop offset=".7" stop-color="#e3b283"/><stop offset="1" stop-color="#ce735c"/></linearGradient>
+<radialGradient id="light"><stop stop-color="#ffcd7f" stop-opacity=".9"/><stop offset="1" stop-color="#f4d1a8" stop-opacity="0"/></radialGradient>
+<linearGradient id="water" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#297389"/><stop offset=".34" stop-color="#12506a"/><stop offset=".88" stop-color="#0b2a4a"/><stop offset="1" stop-color="#081932"/></linearGradient>
+<linearGradient id="silk" x1="0" x2=".8" y1="0" y2="1"><stop stop-color="#ffe3a3"/><stop offset=".67" stop-color="#ca6c3d"/><stop offset="1" stop-color="#942f22"/></linearGradient>
+<linearGradient id="shade"><stop stop-color="#051429" stop-opacity=".95"/><stop offset=".35" stop-color="#06172b" stop-opacity=".8"/><stop offset=".73" stop-color="#142750" stop-opacity="0"/></linearGradient>
+<symbol id="star" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0"/></symbol>
+<symbol id="ship" viewBox="0 0 140 110">
+<g stroke="#29162b" stroke-width="1.2" stroke-linejoin="round">
+<path d="M4 86L134 77L119 90L24 100Z" fill="#21182c"/>
+<path d="M15 87L24 91L115 89L139 75L120 96L38 103L22 100Z" fill="#08142d"/>
+<path d="M19 92L45 95L117 89" stroke="#db7d36" stroke-width="2" fill="none"/>
+<path d="M56 95V6M91 90V23M23 88L56 12L90 30L132 78" fill="none"/>
+<path d="M54 12L28 17L35 12L17 8L53 7Z" fill="#f6a849" stroke="none"/>
+<path d="M93 30Q109 61 125 73L96 78Q101 60 93 30Z" fill="url(#silk)"/>
+<path d="M89 32Q91 50 87 55L64 51Q75 47 89 32Z" fill="#f8ca78"/>
+<path d="M87 56Q84 69 89 79L60 80Q80 72 87 56Z" fill="url(#silk)"/>
+<path d="M53 44Q46 64 53 82L11 83Q25 70 53 44Z" fill="url(#silk)"/>
+<path d="M53 17Q50 30 53 41L21 56Q36 44 53 17Z" fill="#ffcd79"/>
+<path d="M50 49Q37 67 18 81M103 57Q109 69 119 72" fill="none" stroke="#ffdc8f" stroke-width="1"/>
+<path d="M5 78L29 77V87H8Z" fill="#251d33"/>
+<path d="M0 77L9 71L26 71L34 77Z" fill="#311d2b"/>
+</g>
+<g fill="#ffcc63"><path d="M10 79h3v5h-3zM16 79h3v5h-3zM22 79h3v5h-3z"/>
+<circle cx="52" cy="97" r="1.3"/><circle cx="61" cy="96" r="1.3"/><circle cx="70" cy="95.5" r="1.3"/><circle cx="80" cy="95" r="1.3"/></g>
+</symbol>
+</defs>
+</svg>
+<main id="app">
+<header><div class="brand"><span id="sign"></span><div>夜航牌局<small>NIGHT PASSAGE</small></div></div>
+<nav><button data-a="rules">牌型</button><button data-a="route">航线</button><button data-a="settings" aria-label="设置" id="menu"></button></nav></header>
+<div class="layout">
+<div class="left">
+<section class="stage">
+<svg class="seascape" viewBox="0 0 400 182" preserveAspectRatio="none" aria-hidden="true">
+<path d="M0 0H400V182H0Z" fill="url(#sky)"/>
+<circle cx="312" cy="61" r="107" fill="url(#light)" opacity=".76"/>
+<g fill="none" stroke="#f8d79d" opacity=".46" stroke-width=".5">
+<circle cx="312" cy="61" r="41"/><circle cx="312" cy="61" r="45"/>
+<path d="M199 62H400M312 0V120M225 27L359 108M234 110L383 14"/>
+<path d="M312 5L316 11L312 17L308 11Z"/>
+</g>
+<g id="aurora" fill="none" stroke="#74ffd7" opacity=".5">
+<path stroke-width="16" d="M130 83Q210 -2 275 28T422 3"/><path stroke-width="6" d="M130 97Q210 12 275 42T422 15"/></g>
+<g id="stars"></g><circle cx="312" cy="61" r="34" fill="url(#luna)"/>
+<g fill="#d7d9d6" opacity=".6"><path d="M400 54Q360 40 343 53Q339 52 326 56H400ZM272 76Q251 68 234 76Q205 73 191 80H315Z"/></g>
+<path d="M0 123L112 80L200 107L216 100L242 113L263 105L288 114L322 102L337 104L368 80L376 84L400 71V131H0Z" fill="#415578"/>
+<path d="M0 101L54 64L96 115L142 111L221 127L291 127L345 111L368 112L400 94V144H0Z" fill="#162947"/>
+<path id="coast" fill="#111e3a"/>
+<g id="squall"><path fill="#0e1732" opacity=".68" d="M0 0H400V34Q385 48 352 33Q300 59 261 28Q215 67 149 37H0Z"/>
+<path id="bolt" fill="#edffff" d="M232 17L206 64H222L199 107L244 54H226L246 17Z"/>
+<path fill="none" stroke="#92cef5" stroke-width="1.2" opacity=".7" d="M167 35l-9 18M186 54l-9 18M252 45l-9 18M272 26l-9 18M212 89l-9 18M292 17l-9 18M337 61l-9 18M377 72l-9 18M396 23l-9 18M360 39l-9 18"/></g>
+<path d="M0 126H400V182H0Z" fill="url(#water)"/>
+<g id="waves"></g>
+<g fill="none" stroke="#12203c" stroke-width="1.4"><path d="M256 46q6 -1 9 5q2 -6 8 -6M236 37q4 0 6 4q1 -6 6 -6M342 31q4 1 6 6q4 -6 7 -4"/></g>
+<path id="surf" fill="#aad2dd" opacity=".55" d="M128 141Q162 111 177 130Q171 126 169 134T204 139Q249 126 260 143L401 130V151H128Z"/>
+<g class="sway"><use href="#ship" x="235" y="44" width="132" height="104"/></g>
+<path fill="#07243e" d="M0 138Q74 131 166 147T278 142Q326 133 361 142T400 143V151L314 142L266 151L165 160Z"/>
+<path fill="none" stroke="#d6d7ba" stroke-width="1" d="M241 140q20 6 48 1t44 -3M280 148l52 -5M338 140l15 -4"/>
+<path fill="url(#shade)" d="M0 0H400V182H0Z"/>
+</svg>
+<div id="score"></div>
+</section>
+<section id="perks"></section>
+</div>
+<section class="right">
+<div id="readout" aria-live="polite"></div>
+<div id="tools"></div>
+<div id="hand"></div>
+<div id="buttons"></div>
+</section>
+</div>
+</main>
+<dialog id="sheet"></dialog>
+<div id="fx" aria-hidden="true"></div>
+<div id="toast" role="status"></div>
+<noscript>请启用 JavaScript 以运行夜航牌局。</noscript>
+</body>
+</html>

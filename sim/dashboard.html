@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>夜航牌局 · 平衡实验</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1100px;padding:36px 24px 64px;background:#081824;color:#f0f6f9;font:15px/1.65 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1,h2,p{margin:0}h1{font:600 clamp(30px,5vw,48px)/1.5 Georgia,serif;color:#ffe1a1}h2{font-size:20px;margin-bottom:8px}
+p,footer,small{color:#abc6d6;font-size:14px}header{border-bottom:1px solid #3b5767;padding-bottom:24px}
+header b{letter-spacing:.18em;color:#6fe2cf;font-size:12px}
+section{margin:22px 0;background:#0e2535;border:1px solid #294453;border-radius:16px;padding:22px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:22px 0}.grid section{margin:0}
+.head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+select,button{background:#16364b;color:#ddedfa;font:inherit;padding:8px 12px;min-height:44px;border:1px solid #395970;border-radius:10px;cursor:pointer}
+button[aria-pressed=true]{background:#7ee3ce;color:#06282c;border-color:transparent}
+.row{display:grid;grid-template-columns:88px 1fr 72px;gap:10px;align-items:center;margin:10px 0;font-size:14px}
+.row b{text-align:right}.track{height:11px;background:#254254;border-radius:6px;overflow:hidden}.track i{display:block;height:100%;background:#6ed5c3;border-radius:5px}.hot i{background:#ffaf85}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}a{color:#84e7d7;margin-right:16px;display:inline-block}
+.chart{display:grid;grid-template-columns:repeat(24,1fr);gap:4px;color:#bed4df;margin:14px 0}.chart div{text-align:center;min-width:0;font-size:12px;display:grid;grid-template-rows:120px auto;align-items:end}.chart i{background:#79aee8;border-radius:4px 4px 0 0;min-height:1px}.chart div:nth-child(3n) i{background:#ffb482}
+.wrap{overflow:auto;max-height:425px;margin-top:12px}table{border-collapse:collapse;width:100%;font-size:14px;white-space:nowrap;text-align:right}
+th{position:sticky;top:0;background:#16374a;color:#c9dce8}td,th{padding:8px;border-bottom:1px solid #274553}td:first-child,th:first-child{text-align:left}
+strong{color:#ffe1a1}#compare{font-size:18px;margin:12px 0}.numbers{margin:10px 0}
+@media(max-width:720px){.grid{grid-template-columns:1fr}body{padding:20px 12px}section{padding:14px}.chart{gap:2px}.chart div{font-size:10px}.row{gap:5px;grid-template-columns:78px 1fr 62px}}
+</style></head><body>
+<header><b>NIGHT PASSAGE　 /　 BALANCE LAB</b><h1>夜航牌局 · 平衡实验</h1>
+<p id="meta"></p><p>同组策略使用相同的起始种子。结果反映自动策略的表现，不能直接推算真人胜率。</p></header>
+<section><h2>谁能抵达日出海？</h2><nav class="tabs" id="tabs"></nav>
+<p id="caption"></p><div id="bars"></div><div class="wrap" id="compareTable"></div></section>
+<section><div class="head"><h2>航程拆解</h2><select id="scenario" aria-label="选择模拟方案"></select></div>
+<p id="profile"></p><div class="chart" id="chart"></div>
+<p>横轴为航段，柱高为抵达后失败的比例，满格为 100%。橙色表示风暴。分数包含未达标的航段，P95 表示第 95 百分位。</p>
+<div class="wrap" id="stages"></div></section>
+<div class="grid"><section><h2>风暴失败率</h2><p>只统计遭遇该风暴的航段。出现海域不同会影响比较。</p><div id="storms"></div></section>
+<section><h2>后半程过关牌型</h2><p>第 13 至 24 段，以最后一手计数，包含后来失利的航程。</p><div id="hands"></div></section></div>
+<section><h2>留足 25 金币，再换货找罗盘</h2><div id="compare"></div>
+<p id="economy"></p><p>每港最多换一次，换货后还会尝试买入船具和对子升级。换货会改变后续随机序列，测到的是整套策略的差异。</p></section>
+<section id="bench"><h2>船具与组合</h2><p id="benchInfo"></p>
+<p>得分比是同一手保留和移除一件船具的得分之比。交互系数大于 1，表示两件同用的收益超过各自收益相乘。两项均取几何平均，未计算跨手成长和经济价值。</p>
+<div class="head"><nav class="tabs" id="kind"></nav><select id="gear" aria-label="筛选组合中的船具"></select></div><div class="wrap" id="benchTable"></div></section>
+<footer><h2>数据与范围</h2><p>主航程共 24 段，固定走安全航道。构筑策略会使用沉船与灯塔奇遇。前瞻策略用未摸牌的随机样本比较两手，不读取真实摸牌顺序。95% 区间只描述抽样误差。</p>
+<div id="files"></div><small id="version"></small></footer>
+<script>
+const D=/*DATA*/;
+const $=id=>document.getElementById(id), num=v=>Number(v).toLocaleString('en-US'),fixed=v=>Number(v).toFixed(2),pct=v=>fixed(v)+'%';
+function table(id,head,rows){
+ const tr=(a,t)=>'<tr>'+a.map(v=>'<'+t+'>'+v+'</'+t+'>').join('')+'</tr>';
+ $(id).innerHTML='<table><thead>'+tr(head,'th')+'</thead><tbody>'+rows.map(r=>tr(r,'td')).join('')+'</tbody></table>';
+}
+function bars(id,rows,hot=false){
+ $(id).innerHTML=rows.map(([name,p])=>'<div class="row"><span>'+name+'</span><div class="track '+(hot?'hot':'')+'"><i style="width:'+p+'%"></i></div><b>'+pct(p)+'</b></div>').join('')||'<p>暂无样本</p>';
+}
+function tabs(id,labels,callback,selected){
+ const el=$(id);
+ labels.forEach((l,i)=>{let b=document.createElement('button');b.textContent=l;b.onclick=()=>{for(const c of el.children)c.setAttribute('aria-pressed',c===b);callback(i)};el.append(b)});
+ el.children[selected].click()
+}
+$('meta').textContent=num(D.total)+' 次航程模拟　/　'+num(D.count)+' 次五船具抽样　/　种子 '+D.prefix+'0 起　/　目标 ×'+D.goal+'　/　货架课程 '+D.lesson+' 金币　/　船体改装'+(D.rig?'开启':'关闭');
+const groups=['玩家','流派','船只','难度'];
+const summary=D.summary;
+tabs('tabs',groups,i=>{
+ const group=summary.filter(r=>r[0].startsWith(groups[i]));
+ if(i===3)group.unshift(summary.find(r=>r[0].endsWith('探索号')));
+ const name=r=>i===3&&r[0].endsWith('探索号')?'常规':r[0].split(' · ')[1];
+ $('caption').textContent=['探索号常规航程。五种策略的商店偏好和选牌规则不同。','探索号常规航程。坚持率按全部开局计算，要求通关且后 12 段至少 6 段用目标牌型过关。','同一套熟练策略，常规难度。','同一套熟练策略，固定探索号。'][i];
+ bars('bars',group.map(r=>[name(r),r[3]]));
+ table('compareTable',['方案','局数','通关率','95% 区间','平均过关段数','最高单手中位数',i===1?'坚持率':'平均结余'],group.map(r=>[name(r),num(r[1]),pct(r[3]),fixed(r[4])+' – '+pct(r[5]),fixed(r[6]),num(r[7]),i===1?pct(100*r[15]/r[1]):fixed(r[9])]));
+},1);
+const sel=$('scenario');
+summary.forEach(r=>sel.add(new Option(r[0],r[0])));
+sel.onchange=()=>{
+ const matching=r=>r[0]===sel.value,r=summary.find(matching),st=D.stages.filter(matching);
+ $('profile').textContent='通关 '+pct(r[3])+'　·　平均入账 '+fixed(r[10])+'　·　利息 '+fixed(r[11])+'　·　支出 '+fixed(r[12])+'　·　通关配置 '+num(r[16])+' 种';
+ $('chart').innerHTML=st.map(a=>'<div title="第 '+a[1]+' 段，失败 '+pct(a[5])+'"><i style="height:'+a[5]+'%"></i>'+a[1]+'</div>').join('');
+ table('stages',['航段','目标','到达','失败','失败率','总分中位数','总分 P95','平均金币','平均出牌','单手达标 2 倍','单手达标 10 倍'],st.map(a=>[a[1],num(a[2]),num(a[3]),num(a[4]),pct(a[5]),num(a[6]),num(a[7]),fixed(a[8]),fixed(a[9]),num(a[10]),num(a[11])]));
+ bars('storms',D.storms.filter(matching).sort((a,b)=>b[4]-a[4]).map(a=>[a[1],a[4]]),true);
+ const hands=D.hands.filter(matching).sort((a,b)=>b[2]-a[2]),total=hands.reduce((s,a)=>s+Number(a[2]),0);
+ bars('hands',hands.filter(a=>+a[2]>0).map(a=>[a[1],100*a[2]/total]));
+};
+sel.selectedIndex=2;sel.onchange();
+const [a,b]=summary.slice(-2);
+$('compare').textContent=pct(a[3])+' → '+pct(b[3])+'　相差 '+fixed(b[3]-a[3])+' 个百分点';
+$('economy').textContent=num(b[1])+' 对相同种子中，'+num(b[13])+' 局实际换货。'+num(D.gain)+' 局由败转胜，'+num(D.loss)+' 局由胜转败。';
+$('bench').hidden=!D.count;
+$('benchInfo').textContent='从 '+num(D.pool)+' 个实际出牌局面随机抽取，替换为五件不同船具，保持已选牌不变。';
+const gear=$('gear');gear.add(new Option('全部组合',''));D.relics.forEach(r=>gear.add(new Option(r[0],r[0])));
+function pairs(){
+ const rows=D.pairs.filter(a=>!gear.value||a[0]===gear.value||a[1]===gear.value).sort((a,b)=>b[3]-a[3]);
+ table('benchTable',['组合','对照次数','交互系数','正交互占比'],rows.map(a=>[a[0]+' × '+a[1],num(a[2]),a[3],pct(a[4])]));
+}
+gear.onchange=pairs;
+tabs('kind',['单件','两件组合'],i=>{
+ gear.hidden=!i;if(i){pairs();return}
+ table('benchTable',['船具','对照次数','得分比','增分占比'],D.relics.slice().sort((a,b)=>b[2]-a[2]).map(a=>[a[0],num(a[1]),a[2],pct(a[3])]));
+},1);
+$('files').innerHTML=['summary','stages','storms','hands','builds','holdings','relics','pairs','paired'].map((f,i)=>'<a href="'+f+'.csv">'+['总表','航段','风暴','牌型','通关搭配','获得记录','船具','组合','换货对照'][i]+' CSV</a>').join('');
+$('version').textContent='规则版本 '+D.version.slice(0,12);
+</script></body></html>
