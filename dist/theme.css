@@ -1,8 +1,8 @@
 /* Local numerals and two Chinese weights. Suit symbols stay in the card suit font. */
-@font-face{font-family:"Pirata One";src:url("./fonts/PirataOne-Regular.ttf") format("truetype");font-weight:100 900;font-display:swap;unicode-range:U+002B-0039,U+00D7,U+0041,U+004A-004B,U+0051}
+@font-face{font-family:"Fraunces";src:url("./fonts/Fraunces-Black.woff2") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+002B-0039,U+00D7,U+0041,U+004A-004B,U+0051}
 @font-face{font-family:"Night Passage Song";src:url("./fonts/NightPassageSong-SemiBold.woff2") format("woff2");font-weight:100 650;font-display:swap}
 @font-face{font-family:"Night Passage Song";src:url("./fonts/NightPassageSong-Heavy.woff2") format("woff2");font-weight:651 900;font-display:swap}
-:root{--type:"Pirata One","Night Passage Song","Songti SC","Noto Serif SC",serif}
+:root{--type:"Fraunces","Night Passage Song","Songti SC","Noto Serif SC",serif}
 *{box-sizing:border-box}
 :root{font:600 15px/1.32 var(--type);font-synthesis:none;color:#f8edd3;font-variant-numeric:tabular-nums;--sea:#6febd4;--cream:#fff5d7;--gold:#ffd98c;--dim:#aac1cb;--line:#9bc7cf38;--paper:#0b2133;--gap:clamp(6px,1.3dvh,14px);-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background-color:#061523;background-image:radial-gradient(ellipse at 70% 5%,#113658ab,transparent 55%),radial-gradient(ellipse at 22% 62%,#12424e88,transparent 56%),repeating-linear-gradient(132deg,#1730461f 0 1px,transparent 1px 5px);min-height:100vh;min-height:100dvh}

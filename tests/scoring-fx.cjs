@@ -89,7 +89,7 @@ async function capture(page,out,play){
     const cdp=await c.newCDPSession(p);
     await cdp.send('DOM.enable');await cdp.send('CSS.enable');
     const {root}=await cdp.send('DOM.getDocument');
-    for(const [selector,font] of [['.card .num','Pirata One'],['#digits','Pirata One'],['.brand>div','Night Passage Song'],['#buttons .primary','Night Passage Song']]){
+    for(const [selector,font] of [['.card .num','Fraunces'],['#digits','Fraunces'],['.brand>div','Night Passage Song'],['#buttons .primary','Night Passage Song']]){
       const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector});
       const {fonts}=await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
       assert.ok(fonts.some(f=>f.isCustomFont&&f.familyName===font),selector+' '+JSON.stringify(fonts));
@@ -98,7 +98,7 @@ async function capture(page,out,play){
     const tap=(a,i)=>p.locator('[data-a="'+a+'"]'+(i==null?'':'[data-i="'+i+'"]')).first().tap();
     const done=()=>p.locator('#app:not(.busy)').waitFor();
     const out=()=>p.evaluate(()=>({frames:hits.frames,sounds:hits.sounds,samples:hits.samples,points:JSON.parse(localStorage.getItem('night-passage:1')).g.score}));
-    const shot=n=>p.screenshot({path:path.join(cap,'scoring25-'+n+'-'+width+'.png')});
+    const shot=n=>p.screenshot({path:path.join(cap,'scoring251-'+n+'-'+width+'.png')});
     return {c,p,errors,tap,done,out,shot};
   };
   for(const [width,height] of [[320,568],[390,844]]){
@@ -115,7 +115,7 @@ async function capture(page,out,play){
     assert.ok(v.samples.some(s=>Number(s.digits)>0&&Number(s.digits)<10));
     assert.equal(v.points,10);
     assert.deepEqual(errors,[]);await c.close();
-    console.log('PASS 2.5 small local press, copper/wood contact clock and exact roll',width);
+    console.log('PASS 2.5.1 small local press, copper/wood contact clock and exact roll',width);
   }
   {
     const {g,ids}=sea9(),expected=F.preview(g,ids,true);
@@ -123,7 +123,7 @@ async function capture(page,out,play){
     for(const id of ids)await tap('pick',id);
     await tap('boost');
     const play=async()=>{await tap('play');await p.locator('dialog[open]').waitFor({timeout:10000});};
-    if(process.argv.includes('--clip'))await capture(p,path.resolve(__dirname,'../Night-Passage-2.5.mp4'),play);
+    if(process.argv.includes('--clip'))await capture(p,path.resolve(__dirname,'../Night-Passage-2.5.1.mp4'),play);
     else await play();
     const v=await out();assert.ok(v.samples.some(s=>s.holding));
     assert.ok(v.samples.some(s=>s.stage==='slam'&&s.total==='+335,616'&&s.canvas));

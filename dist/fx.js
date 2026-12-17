@@ -402,7 +402,7 @@ const PassageFX=(()=>{
    const tally=slot.querySelector('.score-total b');
    const start=rect(slot),end=rect(digits);
    const length=Math.max(fmt(p.points).length,p.points>=1e7?9:0);
-   tally.style.fontSize=Math.min(big?86:strong?68:48,start.w/(.58*(1+length)),innerHeight*.10)+'px';
+   tally.style.fontSize=Math.min(big?86:strong?68:48,start.w/(.70*(1+length)),innerHeight*.10)+'px';
    const duration=overdrive?310:big?285:strong?220:150;
    if(strong){
      chink(-5,.105,.086);

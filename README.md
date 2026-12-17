@@ -2,11 +2,11 @@
 
 手机优先的单人扑克构筑航海游戏。网页直接打开 dist/index.html 即可运行，无须构建、注册或网络；整站部署时请复制完整的 dist/ 目录，包含 fonts/ 和 crest.svg。浏览器为每个域名独立保存当前航线、音效选项和最高单手，私密浏览或存储限制可能阻止保存。不含真实货币交易。
 
-## 2.5 · 夜航字样与计分
+## 2.5.1 · 夜航字样与计分
 
-- 牌角、分数和倍率使用 Pirata One。中文标题、按钮和说明使用思源宋体的两种字重。字体随游戏提供，离线也能显示。游戏规则与存档沿用 2.4。
+- 牌角、分数和倍率使用 Fraunces。中文标题、按钮和说明使用思源宋体的两种字重。字体随游戏提供，离线也能显示。游戏规则与存档沿用 2.4。
 - 加值在计分来源旁出现，船具翻倍时只有对应船具和倍率框回弹。大分数落定时配乐暂时减弱，结算框下沿升起海浪。
-- 数字使用 [Pirata One](https://github.com/google/fonts/tree/main/ofl/pirataone) 原始字库。中文使用 [思源宋体](https://github.com/adobe-fonts/source-han-serif) 的简体中文子集，重命名为 Night Passage Song。两份许可均在 dist/fonts/ 中。新增文案后，用安装了 fonttools[woff] 的 Python 执行 `python tools/build-serif.py 字体目录`，目录中需有 SourceHanSerifSC-SemiBold.otf 和 SourceHanSerifSC-Heavy.otf。
+- 数字使用 [Fraunces](https://github.com/google/fonts/tree/main/ofl/fraunces) 的卷尾字形。用 `python tools/build-numerals.py Fraunces.ttf` 从可变字体生成数字和牌角所需的子集。中文使用 [思源宋体](https://github.com/adobe-fonts/source-han-serif) 的简体中文子集，重命名为 Night Passage Song。两份许可均在 dist/fonts/ 中。新增文案后，用安装了 fonttools[woff] 的 Python 执行 `python tools/build-serif.py 字体目录`，目录中需有 SourceHanSerifSC-SemiBold.otf 和 SourceHanSerifSC-Heavy.otf。
 - `node tests/scoring-fx.cjs` 核对浏览器实际使用的字体、音效、连锁和静音。`node tests/impact.cjs` 检查四种屏幕的十倍狂潮。两者需要 Playwright 和 Chromium 或 Chrome。
 
 ## 2.4 · 牌桌手感

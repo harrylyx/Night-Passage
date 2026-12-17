@@ -463,7 +463,7 @@ function settings(){
  <div class="options">${btn('sound','声音 · '+(prefs.sound?'开':'关'),'soft')}${btn('bgm','配乐 · '+(prefs.bgm?'开':'关'),'soft','',!prefs.sound)}
  ${btn('fast','快速计分 · '+(prefs.fast?'开':'关'),'soft')}${btn('estimate',prefs.estimate?'预览 · 仅基础':'预览 · 完整','soft')}</div>
  <p>仅基础模式隐藏最终分数，可预览触发的船具。当前进度自动保存在此浏览器。</p>
- ${foot(btn('close','返回','primary'))}`,'航行设置','夜航牌局 · 2.5');
+ ${foot(btn('close','返回','primary'))}`,'航行设置','夜航牌局 · 2.5.1');
 }
 function fleet(){
  open('fleet',F.ships.map(([name,desc,need],i)=>{
