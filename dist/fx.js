@@ -92,7 +92,7 @@ const PassageFX=(()=>{
    const name=[enabled,region,storm,urgent].join('-');
    if(name===track)return;
    clearInterval(timer);track=name;
-   if(mix)mix.gain.setTargetAtTime(0,audio.currentTime,.04);
+   if(mix){mix.gain.cancelScheduledValues(audio.currentTime);mix.gain.setTargetAtTime(0,audio.currentTime,.04);mix=null;}
    if(!enabled)return;
    try{
      if(!init())return;
@@ -147,45 +147,7 @@ const PassageFX=(()=>{
      events.push({start:performance.now(),ms,paint});
      if(!frame)frame=requestAnimationFrame(draw);
    }
-   function halo(x,y,size,color,a){
-     const g=ctx.createRadialGradient(x,y,0,x,y,size);
-     g.addColorStop(0,color);g.addColorStop(1,color+'00');
-     ctx.globalAlpha=a;ctx.fillStyle=g;ctx.fillRect(x-size,y-size,2*size,2*size);
-   }
    const pi=Math.PI;
-   function burst(o,color,power=1,grand=false){
-     const count=grand?68:Math.round(12*power);
-     const size=grand?Math.min(320,Math.max(170,o.w*.65)):44*power;
-     add(grand?750:330,t=>{
-       const u=1-(1-t)**3;
-       ctx.translate(o.x,o.y);
-       halo(0,0,size*.85,color,(grand?.62:.46)*(1-t)**2);
-       ctx.fillStyle=color;
-       for(let i=1;i<=count;i++){
-         const ang=i*2.39996+.4, r=size*(.44+.82*(i%11)/10);
-         const x=r*Math.cos(ang),y=r*Math.sin(ang)*(grand?.8:.94);
-         const orbit=grand?.29+.71*u:u;
-         const dx=x*orbit,dy=y*orbit+(grand?96:27)*t*t;
-         const length=r*(i%3?.23:.62)*(1-t)**2;
-         const w=(grand?3:1.8)*(1-t)*(1+i%5*.27);
-         ctx.globalAlpha=(1-t*t)*(i%4?.83:.42);
-         ctx.fillStyle=i%4===0?'#fffbd3':i%4===1?'#ffab32':color;
-         ctx.beginPath();
-         if(i%5===0){
-           for(let j=0;j<8;j++){
-             const b=pi*j/4,rad=w*(j%2?.48:2.2);
-             ctx.lineTo(dx+Math.cos(b)*rad,dy+Math.sin(b)*rad);
-           }
-         }else{
-           ctx.moveTo(dx,dy);
-           ctx.lineTo(dx-length*Math.cos(ang)-w*Math.sin(ang),dy-length*Math.sin(ang)+w*Math.cos(ang));
-           ctx.lineTo(dx-length*1.5*Math.cos(ang),dy-length*1.5*Math.sin(ang));
-           ctx.lineTo(dx-length*Math.cos(ang)+w*Math.sin(ang),dy-length*Math.sin(ang)-w*Math.cos(ang));
-         }
-         ctx.closePath();ctx.fill();
-       }
-     });
-   }
    // Each crest curls up from the scoring cell, with a lighter core and
    // separated spray. Hold the peak while the multiplier changes.
    function jets(o,color,power){
@@ -214,38 +176,12 @@ const PassageFX=(()=>{
        }
      });
    }
-   function breakers(o){
-     const r=Math.min(174,o.w*.45);
-     add(795,t=>{
-       ctx.translate(o.x,o.y);
-       const rise=1-(1-t)**4;
-       for(let j=0;j<2;j++){
-         ctx.rotate(pi);
-         for(let i=0;i<4;i++){
-           const radius=r*(.45+rise*.47+i*.052);
-           const head=-pi*.46+rise*3.16+i*.07;
-           const sweep=Math.sin(pi*t)*1.6;
-           ctx.beginPath();ctx.arc(0,0,radius,head-sweep,head);
-           ctx.lineWidth=2+i*.78;ctx.lineCap='round';
-           ctx.strokeStyle=i===2?'#e2fffc':'#24efda';ctx.globalAlpha=(i===2?.95:.55)*(1-t*t);ctx.stroke();
-           if(i===2)halo(Math.cos(head)*radius,Math.sin(head)*radius,31,'#37ffd7',1-t);
-         }
-       }
-     });
-   }
-   return {burst,jets,breakers,stop(){
+   return {jets,stop(){
      cancelAnimationFrame(frame);window.removeEventListener('resize',resize);canvas.remove();events=[];
    }};
  }
- const red='#ff593d',gold='#ffc237',surf='#47ffe4';
+ const red='#ff8663',surf='#75e6d1';
  const move=(el,frames,duration)=>el?.animate?.(frames,{duration,easing:'linear'});
- function recoil(force){
-   for(const el of [$('hand'),document.querySelector('.stage'),$('perks')]){
-     move(el,[[0,0],[-.6,1],[.48,-.65],[-.27,.34],[.16,-.12],[0,0]].map(([x,y])=>({
-       translate:x*force+'px '+y*force+'px'
-     })),force>4?190:122);
-   }
- }
  function fan(cards){
    const hand=rect($('hand'));
    const count=cards.length;
@@ -301,10 +237,11 @@ const PassageFX=(()=>{
  function spawn(element,x,y){
    element.style.left=x+'px';element.style.top=y+'px';$('fx').append(element);return element;
  }
- function pipLabel(o,amount,kind,contact){
-   const x=Math.max(30,Math.min(innerWidth-30,o.x+Math.min(15,o.w*.22)));
-   const y=Math.max(18,o.y-o.h*.34);
-   const el=spawn(html(amount,'fx-float local-pip '+(kind==='mult'?'mult':'chip')),x,y);
+ function pipLabel(o,amount,kind,contact,gear){
+   const el=spawn(html(amount,'fx-float local-pip '+(kind==='mult'?'mult':'chip')+(gear?' gear':'')),o.x,0);
+   const pad=el.offsetWidth*.55+4;
+   el.style.left=Math.max(pad,Math.min(innerWidth-pad,o.x))+'px';
+   el.style.top=Math.max(22,o.y-o.h/2-el.offsetHeight/2-(gear?0:5))+'px';
    fly(el,[
      {transform:'translate(-50%,-50%) scale(.86)',opacity:0},
      {transform:'translate(-50%,-50%) translateY(-3px) scale(1.07)',opacity:1,offset:.14},
@@ -372,10 +309,13 @@ const PassageFX=(()=>{
    if(!last)return;
    const moving=a&&s.a!==last.a?a:b&&s.b!==last.b?b:null;
    moving?.classList.add('rolling-number');
-   return roll(Math.min(155,tick-28),t=>{
+   return roll(Math.min(96,tick*.62),t=>{
      if(!moving?.isConnected)return;
      if(a)a.textContent=fmt(t>=1?s.a:Math.floor(last.a+(s.a-last.a)*t));
-     if(b)b.textContent=fmt(t>=1?s.b:last.b+(s.b-last.b)*t);
+     if(b&&s.b!==last.b){
+       const value=last.b+(s.b-last.b)*t;
+       b.textContent=fmt(t>=1?s.b:Number.isInteger(last.b)&&Number.isInteger(s.b)?Math.round(value):value);
+     }
      if(t>=1)moving.classList.remove('rolling-number');
    });
  }
@@ -389,7 +329,7 @@ const PassageFX=(()=>{
    const surface=()=>ink||(ink=wake());
    // Identical model steps, compressed pacing for long chains: the busy
    // state consumes one step at a time, but never compounds pauses per hit.
-   const pace=p.steps.length>15?92:p.steps.length>9?126:155;
+   const pace=p.steps.length>15?110:p.steps.length>9?156:175;
    const overdrive=p.points>=g.goal*10;
    fan(visualCards);
    let last=null;
@@ -401,24 +341,25 @@ const PassageFX=(()=>{
      const peak=signature||notch;
      const gear=s.source?document.querySelector('.slot[data-i="'+g.items.indexOf(s.source)+'"]'):null;
      const card=s.id!=null?document.querySelector('[data-a="pick"][data-i="'+s.id+'"]'):null;
-     const tick=i===0?152:peak?Math.max(pace,157):pace;
-     const small=n=>fmt(n).length>=10?'mini':fmt(n).length>=7?'tiny':fmt(n).length>=5?'wide':'';
+     const tick=i===0?220:signature?220:factor?Math.max(pace,190):pace;
+     const small=(from,to)=>{
+       const len=Math.max(fmt(from).length,fmt(to).length);
+       return len>=10?'mini':len>=7?'tiny':len>=5?'wide':'';
+     };
      slot.classList.toggle('multiplying',factor);
-     slot.style.setProperty('--heat',peak?'.56':factor?'.27':'.07');
      stage(`<div class="score-beat" data-kind="${kind}">
        <div class="beat-l"><small>${i?i+' / '+(p.steps.length-1):'起手'}</small><b>${s.name}</b>
        ${s.add?'<span class="beat-incr '+(kind==='mult'?'mult':'chip')+'">'+s.add+'</span>':''}</div>
-       <span class="beat-n"><b class="chip ${small(s.a)}">${fmt(last?.a??s.a)}</b><i>×</i><b class="mult ${small(s.b)}">${fmt(last?.b??s.b)}</b></span></div>`,i?'beat':'base');
+       <span class="beat-n"><b class="chip ${small(last?.a??s.a,s.a)}">${fmt(last?.a??s.a)}</b><i>×</i><b class="mult ${small(last?.b??s.b,s.b)}">${fmt(last?.b??s.b)}</b></span></div>`,i?'beat':'base');
      const channel=slot.querySelector(kind==='mult'?'.beat-n .mult':kind==='chips'?'.beat-n .chip':'.beat-n');
      if(i){
        const contact=card&&!factor?26:gear&&!factor?19:0;
        if(factor){
-         groupPunch(scored,signature?1.2:notch?1.03:.62,'mult');
+         if(card)punch(card,.85,'mult');
          if(peak){
            const color=signature?surf:red;
            const center=rect(channel);
-           surface()?.burst(center,color,signature?.85:.6);
-           if(signature)surface()?.jets(center,color,.78);
+           surface()?.jets(center,color,signature?.48:.28);
            if(signature){
              const badge=document.querySelector('.surf-badge');
              move(badge,[{filter:'brightness(1.55)',transform:'scale(.9)'},{transform:'scale(1.07)',offset:.3},{transform:'none',filter:'none'}],172);
@@ -430,11 +371,11 @@ const PassageFX=(()=>{
            {transform:'translateY(-4px) rotate(3deg) scale(1.10)',filter:'brightness(1.25)',offset:.37},
            {transform:'none'}],146);
        }
-       if(card||gear)pipLabel(rect(card||gear),s.add,kind,contact);
-       const note=[0,2,4,6,7,9,11,12,14][Math.min(i-1,8)]+(factor?3:0);
+       if(card||gear)pipLabel(rect(card||gear),s.add,kind,contact,!!gear&&!card);
+       const note=[0,2,3,5,7,8,10,12,14,15,17,19,20,22][Math.min(i-1,13)];
        if(factor){
          chink(note,.16,peak?.162:.12,0,false,peak?1.42:.89);
-         if(peak)chink(note+7,.135,.09,.058);
+         if(signature)chink(note+5,.12,.062,.058);
        }else chink(note,.091,card?.125:.108,contact/1000,false,card?1.35:.8);
        if(contact)await wait(contact);
        move(channel,peak?[{transform:'scale(.96,.9)'},{transform:'scale(1.13,1.11)',offset:.27},{transform:'none'}]:
@@ -448,6 +389,12 @@ const PassageFX=(()=>{
    const big=tier==='jackpot',strong=tier!=='normal';
    // A quiet/dim breath after the chain distinguishes the result from hits.
    const rest=overdrive?134:big?113:strong?81:51;
+   if(big&&mix&&audio){
+     const t=audio.currentTime,volume=mix.gain;
+     volume.cancelScheduledValues(t);
+     volume.setTargetAtTime(.11,t,.025);
+     volume.setTargetAtTime(.28,t+.67,.16);
+   }
    slot.classList.add('holding');await wait(rest);slot.classList.remove('holding');
    const title=overdrive?'十倍狂潮':p.chain===5?'五件齐鸣':p.crest?'破浪爆发':big?'宝藏爆分':cleared?'冲破目标':strong?'强力一手':'本手入账';
    stage(`<div class="score-total ${tier}" role="status"><small>${title}</small><b>+0</b><i>${fmt(p.a)} × ${fmt(p.b)}</i></div>`,'total');
@@ -455,8 +402,8 @@ const PassageFX=(()=>{
    const tally=slot.querySelector('.score-total b');
    const start=rect(slot),end=rect(digits);
    const length=Math.max(fmt(p.points).length,p.points>=1e7?9:0);
-   tally.style.fontSize=Math.min(big?82:strong?70:49,start.w/(.69*(1+length)),innerHeight*.132)+'px';
-   const duration=overdrive?458:big?365:strong?281:185;
+   tally.style.fontSize=Math.min(big?86:strong?68:48,start.w/(.58*(1+length)),innerHeight*.10)+'px';
+   const duration=overdrive?310:big?285:strong?220:150;
    if(strong){
      chink(-5,.105,.086);
      chink(1,.113,.097,duration*.39/1000);
@@ -467,17 +414,13 @@ const PassageFX=(()=>{
    if(big){
      slot.dataset.stage='slam';
      groupPunch(scored,overdrive?1.28:1.07,'jackpot');
-     const draw=surface();
-     draw?.burst(moment,overdrive?surf:gold,overdrive?1.45:1.14,overdrive);
-     if(overdrive){draw?.breakers(moment);recoil(3.8);}
      chink(-5,.25,.211,0,true,1.24);chink(13,.205,.116,.110);
    }else if(strong){
      slot.dataset.stage='slam';
-     surface()?.burst(moment,gold,.68);
      chink(-1,.18,.155,0,false,1.13);chink(8,.13,.091,.073);
    }else chink(3,.105,.124,0,false,.83);
    move(tally,[{transform:'scale(.94,.84)'},{transform:'scale(1.07,1.1)',offset:.29},{transform:'none'}],big?213:145);
-   await wait(overdrive?344:big?293:strong?238:128);
+   await wait(overdrive?510:big?420:strong?245:128);
    if(strong){
      const travel=spawn(html('+'+fmt(p.points),'fx-transfer'),moment.x,moment.y);
      const dx=end.x-moment.x,dy=end.y-moment.y;
@@ -505,7 +448,6 @@ const PassageFX=(()=>{
      card.classList.remove('in-play');
      for(const k of ['--reach','--tilt','--zoom'])card.style.removeProperty(k);
    }
-   slot.style.removeProperty('--heat');
    slot.removeAttribute('aria-busy');slot.classList.remove('casting','sending','surging','multiplying','holding');delete slot.dataset.stage;delete slot.dataset.tier;delete $('app').dataset.fx;
    for(const el of release)el.remove();release.clear();
  }

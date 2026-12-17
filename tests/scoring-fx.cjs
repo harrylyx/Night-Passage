@@ -85,10 +85,20 @@ async function capture(page,out,play){
     },{g:options.g,prefs:{sound:true,fast:false,bgm:false,...options.prefs}});
     const p=await c.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.setDefaultTimeout(6000);
     await p.goto(url);await p.locator('.card').first().waitFor();
+    await p.evaluate(()=>document.fonts.ready);
+    const cdp=await c.newCDPSession(p);
+    await cdp.send('DOM.enable');await cdp.send('CSS.enable');
+    const {root}=await cdp.send('DOM.getDocument');
+    for(const [selector,font] of [['.card .num','Pirata One'],['#digits','Pirata One'],['.brand>div','Night Passage Song'],['#buttons .primary','Night Passage Song']]){
+      const {nodeId}=await cdp.send('DOM.querySelector',{nodeId:root.nodeId,selector});
+      const {fonts}=await cdp.send('CSS.getPlatformFontsForNode',{nodeId});
+      assert.ok(fonts.some(f=>f.isCustomFont&&f.familyName===font),selector+' '+JSON.stringify(fonts));
+    }
+    await cdp.detach();
     const tap=(a,i)=>p.locator('[data-a="'+a+'"]'+(i==null?'':'[data-i="'+i+'"]')).first().tap();
     const done=()=>p.locator('#app:not(.busy)').waitFor();
     const out=()=>p.evaluate(()=>({frames:hits.frames,sounds:hits.sounds,samples:hits.samples,points:JSON.parse(localStorage.getItem('night-passage:1')).g.score}));
-    const shot=n=>p.screenshot({path:path.join(cap,'scoring24-'+n+'-'+width+'.png')});
+    const shot=n=>p.screenshot({path:path.join(cap,'scoring25-'+n+'-'+width+'.png')});
     return {c,p,errors,tap,done,out,shot};
   };
   for(const [width,height] of [[320,568],[390,844]]){
@@ -105,20 +115,20 @@ async function capture(page,out,play){
     assert.ok(v.samples.some(s=>Number(s.digits)>0&&Number(s.digits)<10));
     assert.equal(v.points,10);
     assert.deepEqual(errors,[]);await c.close();
-    console.log('PASS 2.4 small local press, copper/wood contact clock and exact roll',width);
+    console.log('PASS 2.5 small local press, copper/wood contact clock and exact roll',width);
   }
   {
     const {g,ids}=sea9(),expected=F.preview(g,ids,true);
-    const {c,p,tap,out,errors,shot}=await setup(430,932,{g,prefs:{estimate:true}});
+    const {c,p,tap,out,errors,shot}=await setup(430,932,{g,prefs:{estimate:true,bgm:true}});
     for(const id of ids)await tap('pick',id);
     await tap('boost');
     const play=async()=>{await tap('play');await p.locator('dialog[open]').waitFor({timeout:10000});};
-    if(process.argv.includes('--clip'))await capture(p,path.resolve(__dirname,'../Night-Passage-2.4.mp4'),play);
+    if(process.argv.includes('--clip'))await capture(p,path.resolve(__dirname,'../Night-Passage-2.5.mp4'),play);
     else await play();
     const v=await out();assert.ok(v.samples.some(s=>s.holding));
     assert.ok(v.samples.some(s=>s.stage==='slam'&&s.total==='+335,616'&&s.canvas));
     assert.ok(v.samples.some(s=>s.total?.startsWith('+')&&parseInt(s.total.replace(/[^0-9]/g,''),10)>0&&s.total!=='+335,616'));
-    assert.ok(v.frames.some(f=>f.phase==='gear'));assert.ok(v.frames.some(f=>f.phase==='mult'));
+    assert.ok(v.frames.some(f=>f.phase==='gear'));assert.ok(!v.frames.some(f=>f.phase==='mult'),'gear multipliers leave unrelated cards at rest');
     assert.deepEqual([...new Set(v.frames.filter(f=>f.phase==='jackpot').map(f=>Number(f.id)))].sort(),expected.scoring.slice().sort());
     assert.equal(v.points,342532);assert.ok(!v.samples.some(s=>s.overflow));assert.deepEqual(errors,[]);
     await shot('sea9-settle');await c.close();

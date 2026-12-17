@@ -42,6 +42,10 @@ try{
      }sample();
    });
    await tap('play');
+   await page.waitForSelector('#readout[data-stage=slam] .score-total b');
+   assert.equal(await page.locator('.score-total b').textContent(),'+335,616');
+   assert.ok(await page.locator('.score-total').evaluate(el=>getComputedStyle(el,'::before').backgroundImage.includes('crest.svg')));
+   await page.screenshot({path:path.join(__dirname,'captures','sea9-crest-'+width+'.png')});
    await page.waitForSelector('dialog[open]',{timeout:10000});
    const stats=await page.evaluate(()=>window.stats);
    assert.deepEqual(stats.overflow,{},'score animation left the viewport at '+width+'px');
