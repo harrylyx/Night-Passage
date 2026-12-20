@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" viewBox="0 0 400 48" aria-hidden="true">
+   <defs><g id="np-swell">
+    <path fill="#15718a" d="M0 47V23Q17 20 32 11Q53 0 69 19Q49 13 60 25Q82 46 137 44L200 47Z"/>
+    <path fill="#49b3b2" d="M0 41Q19 40 27 27Q37 13 50 14Q42 34 100 44L143 48H0Z"/>
+    <path fill="#b9f3df" d="M0 24Q13 21 32 10Q56 -1 70 21Q55 12 59 24Q53 21 53 16Q44 19 48 25Q40 23 42 16Q36 16 26 26Q26 21 29 19Q12 27 0 24M0 43Q14 29 28 34T74 47Q48 47 33 40T0 43"/>
+    <path stroke="#98dfd6" fill="none" d="M0 31Q17 33 31 21M43 26Q68 47 134 45M19 13L25 9M76 33Q87 41 124 42"/>
+    <path fill="#fff1c6" d="M9 5L11 11L17 13L11 15L9 21L7 15L1 13L7 11ZM77 21L79 25L83 27L79 28L77 33L75 28L71 27L75 25Z"/>
+   </g></defs>
+   <use href="#np-swell"/><use href="#np-swell" transform="translate(400 0) scale(-1 1)"/>
+  </svg>

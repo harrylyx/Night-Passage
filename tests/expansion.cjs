@@ -9,10 +9,10 @@ test('vintage saves keep their cards and levels',()=>{
  const g=port();g.levels.pop();g.stock.length=6;
  delete g.ship;delete g.edits;delete g.mode;
  const fixed=F.upgrade(JSON.parse(JSON.stringify(g)));
- assert.equal(fixed.levels.length,10);assert.equal(fixed.ship,0);assert.ok(F.next(fixed));assert.equal(fixed.goal,450);
+ assert.equal(fixed.levels.length,12);assert.equal(fixed.ship,0);assert.ok(F.next(fixed));assert.equal(fixed.goal,450);
 });
-test('all ship modifiers, challenges and 60 unique instruments',()=>{
- assert.equal(new Set(Object.values(F.relics).map(x=>x[0])).size,60);
+test('all ship modifiers, challenges and 120 unique instruments',()=>{
+ assert.equal(new Set(Object.values(F.relics).map(x=>x[0])).size,120);
  assert.equal(F.start('A',1).coins,11);assert.equal(F.start('A',1).throws,2);
  const pirate=port();pirate.ship=2;pirate.leg=2;assert.ok(F.supply(pirate,'bonus',0));assert.ok(!F.supply(pirate,'bonus',0));
  assert.equal(F.start('A',3).deck.length,40);assert.equal(F.start('A',4).goal,375);
@@ -96,7 +96,7 @@ test('a depleted deck can never strand the player in a storm',()=>{
 });
 test('eight distinct plans can clear all storms with public moves',()=>{
  const {run,plans}=require('./routes.cjs');
- for(const [i,seed] of [0,1,0,3,2,3,1,3].entries()){
+ for(const [i,seed] of [0,1,0,3,2,1,1,3].entries()){
   const g=run(plans[i],'SEA'+seed);
   assert.equal(g.status,'victory',plans[i][0]);assert.equal(g.history.length,24);
   assert.ok(g.history.slice(-12).filter(x=>x.h===plans[i][1]).length>=6,plans[i][0]);
@@ -158,6 +158,35 @@ test('difficulty ramps and changing shop mix',()=>{
  for(const [leg,n] of [[0,2],[2,3],[5,4]]){
   g.leg=leg;F.reroll(g);
   const offers=g.stock.filter(x=>x.type==='relic').map(x=>x.k);
-  assert.equal(new Set(offers).size,5);assert.equal(offers.filter(k=>F.arsenal[k]).length,n);
+  assert.equal(new Set(offers).size,6);assert.equal(offers.filter(k=>F.arsenal[k]).length,n);
+  assert.equal(offers.filter(k=>F.specials[k]).length,1);
  }
+});
+test('one dye per visit survives rerolls, workshop purchases and reloads, including old saves',()=>{
+ for(const route of ['safe','skip','risk']){
+  const old=port();old.coins=50;
+  // Legacy games cannot identify the type of a completed repair.
+  assert.ok(F.yard(old,'rank',0,14));assert.equal(old.dyes,undefined);
+  const g=F.upgrade(JSON.parse(JSON.stringify(old)));
+  assert.equal(F.yardCost(g,'dye'),2);
+  assert.equal(F.yard(g,'dye',0,0),false);
+  assert.equal(F.yard(g,'dye',0,4),false);
+  assert.ok(F.yard(g,'dye',0,1));assert.equal(g.coins,45);
+  assert.ok(F.license(g,2));assert.ok(F.reroll(g));
+  const restored=F.upgrade(JSON.parse(JSON.stringify(g)));
+  assert.equal(F.yardCost(restored,'dye'),null);
+  const before=structuredClone(restored);
+  assert.equal(F.yard(restored,'dye',1,1),false);assert.deepEqual(restored,before);
+  assert.ok(F.yard(restored,'copy',0));assert.equal(restored.repairs,3);
+  assert.equal(F.next(restored,'invalid'),false);assert.equal(restored.dyes,1);
+  assert.ok(F.next(restored,route));assert.equal(restored.repairs,0);
+  restored.status='won';assert.ok(F.store(restored));
+  assert.ok(F.yard(restored,'dye',1,1));assert.equal(restored.deck[0].s,1);
+ }
+});
+test('SEA3 still reaches the end with one successful dye per port at most',()=>{
+ const {run,plans}=require('./routes.cjs');
+ const g=run(plans[5],'SEA3',null,{onDepart(s){assert.ok((s.dyes||0)<=1)}});
+ assert.equal(g.status,'victory');assert.equal(g.edits,19);
+ assert.equal(g.history.length,24);assert.equal(g.score,722000);
 });

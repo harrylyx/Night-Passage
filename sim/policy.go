@@ -33,6 +33,7 @@ func (g *Game) best(policy int, boost bool) (Play, Play) {
 	kickers := g.has(rRudder) || g.hz == hzTempest || g.hz == hzReef || g.has(rHarpoon)
 	for _, mask := range subsets[g.n] {
 		p := g.pattern(mask)
+		p.boost = boost
 		if (!kickers && p.scoring != mask) || !g.allowed(p) {
 			continue
 		}
@@ -63,7 +64,7 @@ func (g *Game) best(policy int, boost bool) (Play, Play) {
 func (g *Game) plan(top, alt Play) Play {
 	if top.boost {
 		plain := g.evaluate(top, false)
-		if g.score+plain.points >= g.goal {
+		if g.allowed(plain) && g.score+plain.points >= g.goal {
 			return plain
 		}
 	}
@@ -190,7 +191,12 @@ type Scenario struct {
 
 // A voyage always stops at the campaign boundary, including the final payout.
 func simulate(seed string, s Scenario, stats *Stats, visit func(*Game)) Game {
+	return voyage(seed, s, stats, visit, adjustments{})
+}
+
+func voyage(seed string, s Scenario, stats *Stats, visit func(*Game), trial adjustments) Game {
 	g := start(seed, s.ship, s.mode)
+	g.trial = trial
 	style := s.style
 	for {
 		for g.score < g.goal && g.plays > 0 && g.n > 0 {

@@ -7,7 +7,7 @@ import (
 )
 
 func TestStyles(t *testing.T) {
-	for i, expected := range []int{14, 11, 18, 19, 13, 19, 17, 12} {
+	for i, expected := range []int{14, 13, 18, 19, 13, 19, 17, 12} {
 		wins := 0
 		for j := 0; j < 20; j++ {
 			g := simulate("SEA"+strconv.Itoa(j), Scenario{policy: builder, style: i}, nil, nil)

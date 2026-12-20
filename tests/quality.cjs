@@ -6,11 +6,11 @@ const fs=require('node:fs'),archive=process.env.BASELINE_22_ZIP||path.resolve(__
 const source=fs.existsSync(archive)?execFileSync('unzip',['-p',archive,'fleet.js'],{encoding:'utf8'}):null;
 const B=source?new Function('module',source+'\nreturn module.exports;')({}):null;
 const copy=g=>JSON.parse(JSON.stringify(g));
-test('explicit quality covers 60 instruments, price spans overlap, curated list matches 2.2 order',()=>{
+test('explicit quality covers 120 instruments, price spans overlap, curated list matches 2.2 order',()=>{
  assert.deepEqual(F.qualities.map(x=>x[0]),['普通','稀有','史诗','传说']);
- assert.equal(Object.keys(F.quality).length,60);
- assert.deepEqual(F.qualities.map((_,i)=>Object.values(F.quality).filter(x=>x===i).length),[24,18,12,6]);
- if(B)assert.deepEqual(F.relics,B.relics);
+ assert.equal(Object.keys(F.quality).length,120);
+ assert.deepEqual(F.qualities.map((_,i)=>Object.values(F.quality).filter(x=>x===i).length),[43,34,29,14]);
+ if(B)for(const [k,r] of Object.entries(B.relics))assert.deepEqual(F.relics[k],r);
  assert.equal(F.relics.drum[1],F.relics.chain[1]);
  assert.notEqual(F.quality.drum,F.quality.chain);
  assert.equal(F.relics.siren[1],F.relics.coin[1]+1);
@@ -26,7 +26,10 @@ test('3,840 fixture states preserve 2.2 shop/caches/gift/ghost options and outco
    g.leg=leg;g.last=1;g.coins=91;g.status='won';
    g.items=Array.from({length:4},(_,i)=>list[(seed*3+leg*7+i*11)%list.length]);
    const next=copy(g),prev=copy(g);
-   assert.ok(B.store(prev));assert.ok(F.store(next));assert.deepEqual(next,prev);
+   assert.ok(B.store(prev));assert.ok(F.store(next));
+   const special=next.stock.pop();
+   assert.ok(F.specials[special.k]);assert.equal(special.type,'relic');
+   assert.deepEqual(next,prev);
    const gifts=F.gifts(next);
    assert.deepEqual(gifts,B.gifts(prev));
    assert.equal(new Set(gifts).size,3);

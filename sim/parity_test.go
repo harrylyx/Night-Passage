@@ -48,7 +48,7 @@ func TestParity(t *testing.T) {
 			Legs                                                   []json.RawMessage
 			H, Ship, Mode, Hz, Leg, Round, Wave, Rig, Points, Gain int
 			Ids, Items                                             []int
-			Levels                                                 [10]int
+			Levels                                                 [len(handNames)]int
 			Cards                                                  [9][4]uint8
 			Valid, Boost                                           bool
 		}

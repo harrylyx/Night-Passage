@@ -2,7 +2,8 @@
 const F=require('../dist/fleet.js'), {plans}=require('../tests/routes.cjs');
 const fs=require('node:fs'), crypto=require('node:crypto');
 const hash=crypto.createHash('sha256').update(fs.readFileSync('../dist/fleet.js')).digest('hex');
-const names=Object.keys(F.relics);
+// This benchmark models the standard shelf and cache pool only.
+const names=Object.keys(F.relics).filter(k=>!Object.hasOwn(F.specials,k));
 const id=(s,prefix='r')=>prefix+s[0].toUpperCase()+s.slice(1);
 const list=xs=>xs.map(x=>JSON.stringify(x)).join(',');
 const nums=rows=>rows.map(r=>'{'+r.join(',')+'}').join(',\n');
@@ -13,8 +14,8 @@ const code=[
  'const (\n'+names.map((s,i)=>id(s)+(i?'':' = iota')).join('\n')+'\nrelicCount\n)',
  'const (\n calm = iota\n'+F.storms.map(([s])=>id(s,'hz')).join('\n')+'\nstormCount\n)',
  'var relicKeys=[...]string{'+list(names)+'}',
- 'var relicNames=[...]string{'+list(Object.values(F.relics).map(x=>x[0]))+'}',
- 'var prices=[...]int{'+list(Object.values(F.relics).map(x=>x[1]))+'}',
+ 'var relicNames=[...]string{'+list(names.map(k=>F.relics[k][0]))+'}',
+ 'var prices=[...]int{'+list(names.map(k=>F.relics[k][1]))+'}',
  'var handNames=[...]string{'+list(F.hands.map(x=>x[0]))+'}',
  'var base=[...][4]int{'+nums(F.hands.map(x=>x.slice(1,5)))+'}',
  'var targets=[...]int{'+list(F.targets)+'}',
@@ -28,3 +29,4 @@ const code=[
  ...[1.6,1.65].map((v,i)=>'var pow'+i+'=[...]float64{'+list(Array.from({length:9},(_,i)=>v**i))+'}'),
 ].join('\n');
 fs.writeFileSync('data.go',code+'\n');
+

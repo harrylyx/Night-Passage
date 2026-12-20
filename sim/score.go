@@ -36,6 +36,10 @@ func (g *Game) pattern(mask uint8) Play {
 	straight := size == 5 && p.n == 1 && (hi-lo == 4 || hi == 14 && ranks[2] != 0 && ranks[3] != 0 && ranks[4] != 0 && ranks[5] != 0)
 	flush := size == 5 && bits.OnesCount8(suits) == 1
 	switch {
+	case flush && p.n == 5:
+		p.h = 11
+	case flush && p.n == 3 && p.pairs == 2:
+		p.h = 10
 	case p.n == 5:
 		p.h = 9
 	case straight && flush:
@@ -58,7 +62,7 @@ func (g *Game) pattern(mask uint8) Play {
 	case p.n == 2:
 		p.h = 1
 		p.scoring = matched
-	case size == 4 && g.has(rHarpoon) && (hi-lo == 3 || hi == 14 && ranks[2] != 0 && ranks[3] != 0 && ranks[4] != 0):
+	case size == 4 && !g.trial.fiveOnly && g.has(rHarpoon) && (hi-lo == 3 || hi == 14 && ranks[2] != 0 && ranks[3] != 0 && ranks[4] != 0):
 		p.h = 4
 	default:
 		p.scoring = ranks[hi]
@@ -72,7 +76,7 @@ func (g *Game) allowed(p Play) bool {
 	case hzTempest:
 		return bits.OnesCount8(p.mask) >= 4
 	case hzHeadwind:
-		return bits.OnesCount8(p.mask) <= 4
+		return bits.OnesCount8(p.mask) <= 4 || g.leg >= 24 && p.boost && g.tide >= 3
 	case hzFog:
 		return p.h != g.last
 	case hzLock:
@@ -217,7 +221,7 @@ func (g *Game) evaluate(p Play, boost bool) Play {
 		case rChart:
 			a += 12*min(9, level) + 50*flagInt(scoring == 5)
 		case rCoral:
-			if h == 5 || h == 8 {
+			if h == 5 || h == 8 || h >= 10 {
 				b *= 2.5
 			}
 		case rCompass:
@@ -316,7 +320,7 @@ func (g *Game) evaluate(p Play, boost bool) Play {
 			b += float64(3 * g.edits)
 		case rHarpoon:
 			if h == 4 || h == 8 {
-				a += 32 * scoring
+				a += (32 - g.trial.harpoonCut) * scoring
 			}
 		case rAstrolabe:
 			if h >= 6 {
@@ -330,7 +334,7 @@ func (g *Game) evaluate(p Play, boost bool) Play {
 		}
 	}
 	p.wave = bits.OnesCount64(source) >= 3 || h >= 4 || gain >= 2 || g.rig >= 2
-	if bits.OnesCount64(source) == 5 {
+	if bits.OnesCount64(source) == 5 && !g.trial.noChorus {
 		b *= 2
 	}
 	if g.wave >= 3 {
@@ -343,6 +347,10 @@ func (g *Game) evaluate(p Play, boost bool) Play {
 		b *= 2
 	}
 	switch hz {
+	case hzHeadwind:
+		if g.leg >= 24 && boost && bits.OnesCount8(p.mask) == 5 {
+			b = max(1, b*.05)
+		}
 	case hzWhale:
 		if g.round == 0 {
 			b = max(1, b*.5)

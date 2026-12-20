@@ -70,10 +70,11 @@ func (g *Game) benchScore(mask uint8) int {
 	g.prepare()
 	g.tide = min(g.tide, g.capacity())
 	p := g.pattern(mask)
+	p.boost = g.tide >= 3 && g.hz != hzSilence
 	if !g.allowed(p) {
 		return 0
 	}
-	return g.evaluate(p, g.tide >= 3 && g.hz != hzSilence).points
+	return g.evaluate(p, p.boost).points
 }
 
 // For every draw of five instruments compute five leave-one-out scores.

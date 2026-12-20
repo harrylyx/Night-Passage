@@ -32,7 +32,7 @@ type Stats struct {
 	Stages                                                              [24]Leg
 	Storms                                                              [stormCount]Count
 	Obtained                                                            [relicCount]Count
-	Hands                                                               [10]int
+	Hands                                                               [len(handNames)]int
 	Builds                                                              map[uint64]int
 	Scores                                                              []int
 	Cleared, Cash, Interest, Income, Spent, Refresh, Refreshed, Focused int

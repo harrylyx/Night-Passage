@@ -34,6 +34,7 @@ func scenarios() []Scenario {
 	return batch
 }
 func main() {
+	study := flag.Bool("study", false, "paired late-game pacing study (writes pacing.csv and pacing-stages.csv)")
 	n := flag.Int("n", 10000, "seeds per style, ship or difficulty (2x for players, 10x per economy arm)")
 	combos := flag.Int("combos", 1000000, "five-item samples (0 disables)")
 	prefix := flag.String("prefix", "SEA", "common seed prefix, e.g. SEA")
@@ -47,6 +48,17 @@ func main() {
 	if math.IsNaN(goalScale) || goalScale < .1 || goalScale > 10 || lessonPrice < 1 || lessonPrice > 100 || *n < 1 || *n > 1000000 || *combos < 0 || *workers < 1 || *workers > 256 || len(*prefix)+len(fmt.Sprint(10*(*n)-1)) > 12 || strings.Trim(*prefix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" {
 		fmt.Fprintln(os.Stderr, "invalid sample size, seed prefix, or worker count")
 		os.Exit(2)
+	}
+	if *study {
+		if goalScale != 1 || lessonPrice != 3 || !buyRig {
+			fmt.Fprintln(os.Stderr, "study requires default goal, lesson and rig settings")
+			os.Exit(2)
+		}
+		if err := studyPacing(*out, *prefix, *n, *workers); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 	began := time.Now()
 	var results []Result

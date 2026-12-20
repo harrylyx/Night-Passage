@@ -63,3 +63,10 @@ test('complete unmodified playthrough reaches endless',()=>{
  const {g}=pilot('LUNA10');assert.equal(g.status,'victory');assert.equal(g.history.length,24);assert.equal(g.score,165088);assert.equal(g.record,173880);
  F.store(g);F.next(g);assert.equal(g.leg,24);assert.equal(g.goal,99000);
 });
+test('scores use grouped digits then a four-digit mantissa and compact exponent',()=>{
+ for(const [value,label] of [[9999999,'9,999,999'],[1e7,'10,000,000'],[14444652,'14,444,652'],
+   [99999999,'99,999,999'],[1e8,'100,000,000'],[144000000,'144,000,000'],[99999999999,'99,999,999,999'],
+   [1e11,'1.000e11'],[1.44e12,'1.440e12'],[1.444223e27,'1.444e27'],[9.99999e99,'1.000e100']]){
+   assert.equal(F.fmt(value),label);
+ }
+});

@@ -31,7 +31,10 @@ const clean=()=>{
   const {c,p,tap,state,errors,fit,shot}=await begin(w,h);
   await tap('hint');await tap('play');await p.locator('dialog[open] button[data-a=store]').waitFor();await tap('store');
   const before=await state();assert.equal(before.score,300);assert.equal(before.coins,10);
-  assert.ok(await fit());assert.equal(await p.locator('.goods[data-tool] .build-hint').count(),5);
+  assert.ok(await fit());
+  const gear=before.stock.filter(item=>item?.type==='relic');
+  assert.equal(gear.length,6); // Five standard offers and the extra random slot.
+  assert.equal(await p.locator('.goods[data-tool] .build-hint').count(),gear.length);
   for(const x of await p.locator('.goods[data-tool]').all()){
     const id=await x.getAttribute('data-tool');
     assert.equal(await x.locator('.quality-tag').innerText(),F.qualities[F.quality[id]][0]);
@@ -58,7 +61,7 @@ const clean=()=>{
   await tap('item',0);assert.equal(await p.locator('.gear-desc .quality-tag').innerText(),'传说');assert.ok(await fit());
   await tap('close');await tap('next');await tap('settings');await tap('atlas');
   assert.equal(await p.locator('details.atlas-group').count(),4);
-  assert.deepEqual(await p.locator('details.atlas-group').evaluateAll(es=>es.map(x=>x.querySelectorAll('[data-tool]').length)),[24,18,12,6]);
+  assert.deepEqual(await p.locator('details.atlas-group').evaluateAll(es=>es.map(x=>x.querySelectorAll('[data-tool]').length)),[43,34,29,14]);
   assert.equal(await p.locator('.atlas-group [data-tool="heart"] .quality-tag').textContent(),'传说');
   await p.locator('summary').last().tap();assert.ok(await fit());await shot('atlas');
   assert.deepEqual(errors,[]);await c.close();

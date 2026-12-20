@@ -33,6 +33,7 @@ for(let i=0;i<4000;i++){
  }
  const mask=1+rand(255),ids=g.hand.filter((_,j)=>mask&(1<<j)).slice(0,5);
  const boost=g.hazard!=='silence'&&!!rand(2);
+ if(g.hazard==='headwind'&&i%3)g.leg+=24;
  const p=F.preview(g,ids,boost);
  log({seed,ship,mode,hz,leg:g.leg,round:g.round,wave:g.wave,rig:g.rig,ids,boost,items:g.items.map(k=>keys.indexOf(k)),levels:g.levels,
  cards:g.hand.concat(g.dumped[0]).map(id=>{const c=g.deck[id];return [c.r,c.s,c.foil,c.spark]}),

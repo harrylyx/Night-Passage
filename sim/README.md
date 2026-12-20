@@ -1,6 +1,65 @@
-# 夜航牌局 · Go 平衡模拟
+# 夜航牌局 · 数值模拟
 
-运行模拟生成报告后，打开 `report/index.html` 可离线比较策略、流派、船只、难度、经济和船具。右侧的方案选择器独立控制航段、风暴和后半程牌型。CSV 数据与报告同目录。
+## 无尽海经济与逆风
+
+从项目根目录运行。结果只导出到 `sim/economy/` 下的 CSV。3.2 历史实验从已校验的 `Night-Passage-3.2.zip` 读取原规则。3.3 的牌库实验直接调用 `dist/fleet.js`。
+
+```sh
+node sim/economy-crosswind.cjs
+node sim/economy-trim.cjs
+node --test tests/crosswind.cjs
+node tests/crosswind-browser.cjs
+```
+
+- `crosswind.csv` 和 `crosswind-pairs.csv` 比较同花路线通过第 36 段后的同批存档，使用 KEEL0 至 KEEL99。五张需要乘风，表中系数在乘风之后结算。3.3 采用 0.05，实际从进入无尽海起生效。
+- `trim.csv`、`trim-pairs.csv`、`trim-effects.csv` 使用 TRIM0 至 TRIM79。各路线过第 36 段后，先凑齐副桅、远望台和两份航令，再按条件精简至 24 张、逐张淬钢并加赤印。额外消费保留 25 金币，金库路线保留 60。顺子自动策略本来就会删牌，因此只比较同花、普通对子、留牌对子、金库对子。交互差值衡量启用淬钢和赤印后，精简牌库对通过率的影响变化。区间为按种子配对的近似 95% 区间，未校正多重比较。
+
+## 网页引擎与试玩版对照
+
+[查看报告](design/index.html) · [设计判断与口径](../docs/playtest.md) · [数值设计手册](../docs/numerical-design.md)
+
+从项目根目录执行。前三条会覆盖 `sim/design/` 下的四张 CSV 和报告。前两条可在前缀之后指定同一个替代输出目录，第三条把该目录作为唯一参数。测试浏览器脚本需要 Playwright 和本机 Chrome。
+
+```sh
+node sim/design.cjs 1000 WAKE
+node sim/gear-study.cjs 30 RIG
+node sim/design-report.cjs
+node tools/package-lab.cjs
+node --test tests/design.cjs
+node tests/lab-browser.cjs
+node tests/design-browser.cjs
+```
+
+3.2 正式版直接使用 C 组规则，A 和 B 的重复染色逻辑只存在于实验模块。装备研究和消费分叉按原价 A 组取样。试玩和航程模拟共用 `lab/conditions.js` 与 `dist/fleet.js`。试玩包另带 `lab/log.js`，只记录已执行的操作。打包脚本从 WAKE24 自动航行重建示例，游戏规则改变后要复核示例牌库和余额。主线模拟为三个染色策略各跑三种条件，外加顺子原价。装备试装另用一批种子，取三个阶段的实际离港状态，直接比较下一手。报告在本地嵌入结果，无需启动服务器。
+
+## 后半程同种子实验
+
+[研究结论](../docs/pacing.md) · [主样本交互报告](pacing/pacing.html) · [复核交互报告](pacing/bay/pacing.html)
+
+在 `sim/` 目录执行以下命令。实验仅改变模拟器中的试验条件，不改动游戏和原有 `report/` 历史报告。
+
+```sh
+go test -count=1 ./...
+go run . -study -n 10000 -prefix SEA -out pacing
+go run . -study -n 2000 -prefix BAY -out pacing/bay
+node shelf-check.cjs 500 FOG > pacing/shelf.csv
+```
+
+每个 Go 方案运行 `-n` 局。每个目录输出 `pacing.html`、`pacing.csv` 和 `pacing-stages.csv`。方案内按种子序号与对应基线配对。首手指第一手实际出牌，允许先弃牌。直接过关要求首手达标且该段从未弃牌。首手倍数为首手分数除以本段目标。后半程统计第 13～24 段。单段没有到达样本时 CSV 用 0 占位。无固定目标牌型的策略不统计指定牌型收尾次数。
+
+Go 实验用原 60 件船具。普通对子沿用 `review.cjs` 的优先级，留牌对子沿用旧版「留牌」策略。染色方案只影响本来会染色的策略。第二次染色加价只对第二次生效。捕鲸叉的效果对照保持价格和购买优先级，单列不购买组。网页引擎脚本通过 `tests/routes.cjs` 的自动打法再测实际第六货位，限染方案直接使用 3.2 正式版。普通 Go 模拟默认限染一次，`-study` 为复现原有实验保留可染两次的历史基线。
+
+## 固定供货模拟
+
+`guide-offer.cjs` 仅供模拟和测试使用，按旧版规则每港保证供应一件指定商品，调用游戏商店逻辑按原价购买。正式版和开发者版都不打包这个脚本。正式版新增的第六个船具货位由网页引擎随机生成，Go 模拟器仍只覆盖原有五个货位。
+
+[调整前后对照](../docs/balance.md) 使用网页游戏引擎。项目根目录运行 `node sim/charters.cjs 200 SEA 0`，输出 32 条路线、4 组只买船具的组合和 1 组换装对照。参数依次是每组开局数、种子前缀、海况编号（常规 0、劲风 3、险海 1、深渊 2），可选第 4 个参数指定另一版 fleet.js 路径。结果按指南顺序输出为 CSV，重定向到新文件即可保留。
+
+## Go 货架模拟
+
+打开 [交互报告](report/index.html) 可离线比较策略、流派、船只、难度、经济和船具。右侧的方案选择器独立控制航段、风暴和后半程牌型。CSV 数据与报告同目录。
+
+3.0 兼容范围为原货架、远洋箱的 60 件船具和 12 种牌型。此模拟保留旧策略用于对照，不购买流派订购、强化、印记、船具镀层、航令和港口许可。已有报告仅代表生成当时的版本。新增流派使用项目中的 builds.cjs 和 steel-voyage.cjs 测试。
 
 ## 复现
 

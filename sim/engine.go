@@ -12,6 +12,8 @@ import (
 // Each copy owns its entire deck, so speculative moves and workers are isolated.
 type Card struct{ R, S, Foil, Spark uint8 }
 type Game struct {
+	trial                                                                    adjustments
+	firstScore                                                               int
 	wave, rig                                                                int
 	peak                                                                     int
 	seed                                                                     string
@@ -19,7 +21,7 @@ type Game struct {
 	ship, mode, leg, hz, goal, breeze, pinned                                int
 	weather                                                                  [14]int
 	coins, tide, used, broke, trips, edits, removed                          int
-	level                                                                    [10]int
+	level                                                                    [len(handNames)]int
 	deck                                                                     [80]Card
 	size                                                                     int
 	salt                                                                     bool
@@ -141,6 +143,10 @@ func (g *Game) deal() {
 	g.plays = 4 - flagInt(g.hz == hzCurrent) - flagInt(g.shop.penalty)
 	g.shop = Shop{}
 	g.last, g.ghost = -1, -1
+	if g.leg >= 12 && (g.trial.doubleLate || g.trial.doubleStorms && phase == 2) {
+		g.goal *= 2
+	}
+	g.firstScore = 0
 	g.peak = 0
 	g.round, g.score, g.discards, g.dumped = 0, 0, 0, 0
 	g.n, g.left = 0, g.size
@@ -221,6 +227,9 @@ func (g *Game) discard(mask uint8) bool {
 	return true
 }
 func (g *Game) play(p Play) {
+	if g.round == 0 {
+		g.firstScore = p.points
+	}
 	g.peak = max(g.peak, p.points)
 	if g.wave >= 3 {
 		g.wave = 0

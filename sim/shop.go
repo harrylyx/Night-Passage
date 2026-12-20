@@ -3,10 +3,10 @@ package main
 import "strconv"
 
 type Shop struct {
-	stock                  [5]int
-	lessons                [2]int
-	foil, refresh, repairs int
-	crate, pack, penalty   bool
+	stock                      [5]int
+	lessons                    [2]int
+	foil, refresh, repairs     int
+	crate, pack, penalty, dyed bool
 }
 
 func (g *Game) price(x int) int { return max(1, x-flagInt(g.ship == 5)) }
@@ -102,6 +102,12 @@ func (g *Game) lesson(h int, custom bool, reserve int) bool {
 }
 func (g *Game) yard(op string, id, value int) bool {
 	price := costs[op]
+	if op == "dye" && g.shop.dyed {
+		if !g.trial.repeatDye {
+			return false
+		}
+		price += g.trial.dyeExtra
+	}
 	if g.coins < price || g.shop.repairs >= 2 || id < 0 || id >= g.size {
 		return false
 	}
@@ -124,6 +130,7 @@ func (g *Game) yard(op string, id, value int) bool {
 			return false
 		}
 		c.S = uint8(value)
+		g.shop.dyed = true
 	case "enchant":
 		if value < 1 || value > 6 || int(c.Foil) == value {
 			return false
@@ -144,13 +151,16 @@ func (g *Game) yard(op string, id, value int) bool {
 func (g *Game) refit(h int) {
 	switch h {
 	case 1, 5:
-		for i := 0; i < g.size && g.shop.repairs < 2; i++ {
-			if g.deck[i].S != 1 {
-				g.yard("dye", i, 1)
+		if g.trial.noDye {
+			return
+		}
+		for i := 0; i < g.size; i++ {
+			if g.deck[i].S != 1 && (!g.yard("dye", i, 1) || !g.trial.repeatDye) {
+				break
 			}
 		}
 	case 3, 4:
-		for j := 0; j < 2; j++ {
+		for j := 0; j < 2-flagInt(g.trial.oneRemove); j++ {
 			i := 0
 			for k := 1; k < g.size; k++ {
 				if g.deck[k].R < g.deck[i].R {
@@ -320,7 +330,11 @@ func (g *Game) port(policy int, style *int, reroll bool) {
 			g.pinned = 1
 		}
 	}
-	g.purchase(orders[h], true, 0)
+	order := orders[h]
+	if g.trial.order != nil {
+		order = g.trial.order
+	}
+	g.purchase(order, true, 0)
 	g.lesson(h, true, 0)
 	g.refit(h)
 }

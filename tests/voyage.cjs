@@ -40,6 +40,15 @@ const F=require('../dist/fleet.js');
  }
  assert.deepEqual(await state(),g);assert.equal(g.status,'victory');assert.equal(storms,8);
  await snap('victory');
+ await page.locator('dialog .log-links [data-a=archive]').click();
+ const log=await page.evaluate(()=>JSON.parse(localStorage.getItem('night-passage:1')).log);
+ assert.equal(log.records.hand.value,g.record);
+ assert.equal(log.records.stage,Math.max(...g.history.map(hit=>hit.score)));
+ assert.ok(log.badges.includes('日出之约'));
+ const top=await page.locator('.log-hero').innerText();
+ assert.ok(top.includes(F.fmt(g.record))&&top.includes('触发船具'));
+ await snap('best');await page.locator('dialog [data-i=badges]').click();await snap('badges');
+ await go('close');
  await go('store');await go('next');assert.equal((await state()).leg,24);
  await go('settings');await go('tutorial');await go('reset');
  await go('pick',16);await go('discard');assert.equal((await state()).throws,2);
