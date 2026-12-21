@@ -1,0 +1,13 @@
+夜航牌局   ·   Night Passage
+本作使用 Godot Engine。https://godotengine.org/license/
+规则、船具图案、船只与航海插图沿用本项目。
+
+音效素材均来自 CC0 Sounds。
+Kenney · Casino Audio, Impact Sounds, RPG Audio
+https://cc0-sounds.exi.software/collection/kenney_casinoaudio/
+https://cc0-sounds.exi.software/collection/kenney_impactsounds/
+https://cc0-sounds.exi.software/collection/kenney_rpgaudio/
+40 CC0 Water Splash Slime SFX
+https://cc0-sounds.exi.software/collection/40-cc0-water-splash-slime-sfx/
+
+字体使用思源宋体与 Fraunces 子集，授权见 fonts/OFL-HanSerif.txt 与 fonts/OFL-Fraunces.txt。

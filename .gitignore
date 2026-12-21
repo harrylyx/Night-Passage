@@ -9,3 +9,5 @@ sim/report/
 *.mp4
 *.webm
 *.m4a
+/build/
+/output/

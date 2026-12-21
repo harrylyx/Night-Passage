@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="546" viewBox="0 0 400 182"><defs>
+<radialGradient id="luna"><stop stop-color="#fffbd8"/><stop offset="1" stop-color="#ffe199"/></radialGradient>
+<linearGradient id="sky" x1="0" x2=".15" y1="0" y2="1"><stop stop-color="#101e4b"/><stop offset=".42" stop-color="#224978"/><stop offset=".63" stop-color="#638799"/><stop offset=".7" stop-color="#e3b283"/><stop offset="1" stop-color="#ce735c"/></linearGradient>
+<radialGradient id="light"><stop stop-color="#ffcd7f" stop-opacity=".9"/><stop offset="1" stop-color="#f4d1a8" stop-opacity="0"/></radialGradient>
+<linearGradient id="water" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#297389"/><stop offset=".34" stop-color="#12506a"/><stop offset=".88" stop-color="#0b2a4a"/><stop offset="1" stop-color="#081932"/></linearGradient>
+<linearGradient id="silk" x1="0" x2=".8" y1="0" y2="1"><stop stop-color="#ffe3a3"/><stop offset=".67" stop-color="#ca6c3d"/><stop offset="1" stop-color="#942f22"/></linearGradient>
+<linearGradient id="shade"><stop stop-color="#051429" stop-opacity=".95"/><stop offset=".35" stop-color="#06172b" stop-opacity=".8"/><stop offset=".73" stop-color="#142750" stop-opacity="0"/></linearGradient>
+
+<linearGradient id="beam"><stop stop-color="#fff4b0" stop-opacity=".82"/><stop offset="1" stop-color="#ffe28a" stop-opacity="0"/></linearGradient>
+</defs><path fill="url(#shade)" d="M0 0H400V182H0Z"/></svg>

@@ -1,0 +1,189 @@
+'use strict'
+const {test} = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const F = require('../dist/fleet')
+const pilot = require('./pilot.cjs')
+const read = name => fs.readFileSync(path.join(__dirname,'..',name),'utf8')
+const source=read('godot/rules.txt')
+const devSource=read('godot/rules-dev.txt')
+function session(developer=false){
+  const reply = new Function((developer?devSource:source)+'\nreturn respond')()
+  return (op,...args)=>JSON.parse(reply(JSON.stringify({op,args})))
+}
+test('packaged Godot rules track the original rules, journal and session',()=>{
+  assert.equal(source,['dist/fleet.js','dist/journal.js','tools/godot/session.js'].map(read).join('\n'))
+  assert.equal(devSource,"const NIGHT_DEVELOPER = true;\n"+['dist-dev/fleet.js','dist/journal.js','tools/godot/session.js'].map(read).join('\n'))
+  const art=JSON.parse(read('godot/assets/engravings.json'))
+  assert.deepEqual(Object.keys(art.gears),Object.keys(F.relics))
+})
+test('a complete 24 stage campaign with a save and restore at every port',()=>{
+  let send=session(),r=send('init','',false)
+  const {actions,g}=pilot('LUNA10')
+  for(const [op,...args] of actions){
+    const expected=op==='play'?send('peek',...args).preview:null
+    r=send(op,...args)
+    assert.ok(!r.error,r.error)
+    if(expected)assert.deepEqual(r.last,expected)
+    if(op==='store'){
+      send=session()
+      const restored=send('init',r.save,false)
+      assert.deepEqual(restored.g,r.g)
+      assert.deepEqual(restored.last,r.last)
+    }
+  }
+  assert.equal(r.g.status,'victory')
+  assert.deepEqual(r.g,JSON.parse(JSON.stringify(g)))
+  assert.equal(r.log.furthest,24)
+  assert.equal(send('store').g.status,'store')
+  assert.equal(send('next','safe').g.leg,24)
+})
+test('developer demonstrations do not save or change voyage records',()=>{
+  const send=session(true)
+  send('init','',false)
+  const actual=send('discard',[34,31,21])
+  const trial=send('init','',true)
+  assert.equal(trial.save,null)
+  const ids=[3,16,29,11,24]
+  assert.equal(send('discard',[34,31,21]).save,null)
+  assert.equal(send('peek',ids,false).preview.points,14444652)
+  const win=send('play',ids,true)
+  assert.equal(win.last.total,'28,889,304')
+  assert.equal(win.save,null)
+  assert.deepEqual(win.log.badges,[])
+  const resumed=send('init',actual.save,false)
+  assert.deepEqual(resumed.g,actual.g)
+  assert.deepEqual(resumed.log,actual.log)
+})
+test('invalid selections and shop commands cannot consume a turn',()=>{
+  const send=session()
+  send('init','',false)
+  assert.ok(send('play',[3,3],false).error)
+  assert.ok(send('buy',0).error)
+  const r=send('play',[3,16,29,11,24],false)
+  assert.equal(r.g.plays,3)
+  assert.equal(r.g.coins,10)
+})
+
+test('Godot exchange preview is read-only and the commit matches web sell then buy',()=>{
+  const actual=F.start('LUNA10')
+  assert.ok(F.play(actual,[3,16,29,11,24]))
+  assert.ok(F.store(actual))
+  // Fill the hold with real gear, preserving a valid eligible shop offer.
+  const slot=actual.stock.findIndex(it=>it?.type==='relic')
+  const offer=actual.stock[slot]
+  actual.items=Object.keys(F.relics).filter(k=>k!==offer.k).slice(0,F.capacity(actual))
+  const old=actual.items[0]
+  actual.finish[old]=1
+  actual.coins=30
+  const send=session()
+  const before=send('init',JSON.stringify({g:actual}),false)
+  const compare=send('exchangePreview',slot)
+  assert.equal(compare.save,undefined)
+  assert.equal(compare.exchange[0].old,old)
+  assert.equal(compare.exchange[0].finish,1)
+  assert.ok(compare.exchange[0].ok)
+  assert.ok(send('exchange',slot,0,'invalid',old).error)
+  assert.ok(send('exchange',slot,0,offer.k,'invalid').error)
+  const expected=JSON.parse(JSON.stringify(before.g))
+  assert.ok(F.sell(expected,0))
+  assert.ok(F.buy(expected,slot))
+  const commit=send('exchange',slot,0,offer.k,old)
+  assert.deepEqual(commit.g,expected)
+  assert.equal(commit.g.items.at(-1),offer.k)
+  assert.equal(commit.g.finish[old],undefined)
+  assert.equal(commit.g.coins,compare.exchange[0].balance)
+  assert.ok(send('exchange',slot,0,offer.k,old).error)
+})
+
+test('Godot yard preview preserves state, shows dye deltas and uses the web rules',()=>{
+  const send=session()
+  send('init','',false)
+  assert.equal(send('play',[3,16,29,11,24],false).last.total,'300')
+  const before=send('store')
+  const card=before.g.deck[3]
+  const newSuit=(card.s+1)%4
+  const check=send('yardPreview','dye',3,newSuit)
+  assert.equal(check.save,undefined)
+  assert.equal(check.yard.coins,before.g.coins-2)
+  assert.equal(check.yard.suitsAfter[card.s],check.yard.suitsBefore[card.s]-1)
+  assert.equal(check.yard.suitsAfter[newSuit],check.yard.suitsBefore[newSuit]+1)
+  assert.equal(check.yard.remaining,before.shop.repairs-1)
+  const expected=JSON.parse(JSON.stringify(before.g))
+  assert.ok(F.yard(expected,'dye',3,newSuit))
+  const changed=send('yard','dye',3,newSuit)
+  assert.deepEqual(changed.g,expected)
+  assert.equal(changed.shop.yardCosts.dye,null)
+  assert.ok(send('yardPreview','dye',3,card.s).error)
+})
+
+
+test('formal commands reject any developer fixture and free gear operation',()=>{
+  const send=session();
+  const start=send('init','',false)
+  assert.equal(start.developer,false)
+  assert.ok(send('init','','high').error)
+  assert.ok(send('init','','long').error)
+  assert.ok(send('tryGear','hook',true).error)
+  assert.deepEqual(send('peek',[16],false).preview,FmtOriginal(start.g,[16]))
+})
+
+function FmtOriginal(g,ids){
+  const p=F.preview(g,ids)
+  return {...p,total:F.fmt(p.points),steps:p.steps.map(s=>({...s,left:F.fmt(s.a),right:F.fmt(s.b)}))}
+}
+
+test('developer try-on matches original developer ownership, cost, capacity and no sell count',()=>{
+  const devFleet=require('../dist-dev/fleet')
+  const send=session(true)
+  const start=send('init','',false)
+  assert.equal(start.developer,true)
+  const g=JSON.parse(JSON.stringify(start.g))
+  const keys=Object.keys(devFleet.relics).slice(0,6)
+  for(const k of keys.slice(0,5)){
+    assert.ok(devFleet.tryGear(g,k,true))
+    const result=send('tryGear',k,true)
+    assert.deepEqual(result.g,g)
+    assert.equal(result.g.coins,start.g.coins)
+  }
+  assert.ok(send('tryGear',keys[5],true).error)
+  assert.ok(send('tryGear',keys[0],true).error)
+  assert.ok(send('tryGear',keys[0],'true').error)
+  assert.ok(devFleet.tryGear(g,keys[0],false))
+  assert.deepEqual(send('tryGear',keys[0],false).g,g)
+  assert.equal(g.stats.sold,start.g.stats.sold)
+  send('init','','single')
+  assert.ok(send('tryGear','hook',true).error)
+  assert.equal(send('play',[16],false).last.points,10)
+  send('init','','long')
+  const preview=send('peek',[0],false).preview
+  assert.equal(preview.steps.length,166)
+  const long=send('play',[0],false)
+  assert.deepEqual(long.last,preview)
+  assert.equal(long.save,null)
+  assert.equal(long.log.badges.length,0)
+})
+
+test('shop categories are disjoint and preserve every valid stock slot',()=>{
+  const send=session()
+  send('init','',false)
+  send('play',[3,16,29,11,24],false)
+  const current=send('store')
+  const groups=current.shop.stockGroups
+  assert.deepEqual(Object.keys(groups).sort(),['foil','lesson','relic'])
+  const expected=current.g.stock.flatMap((item,i)=>item?[i]:[])
+  assert.deepEqual(Object.values(groups).flat().sort((a,b)=>a-b),expected)
+  for(const [type,indices] of Object.entries(groups)){
+    for(const i of indices)assert.equal(current.g.stock[i].type,type)
+  }
+  const i=groups.relic[0]
+  const j=groups.lesson[0]
+  const purchase=send('buy',i)
+  assert.equal(purchase.g.stock[i],null)
+  assert.ok(purchase.g.items.includes(current.g.stock[i].k))
+  const h=current.g.stock[j].k
+  const upgrade=send('buy',j)
+  assert.equal(upgrade.g.levels[h],current.g.levels[h]+1)
+  assert.equal(upgrade.g.stock[j],null)
+})
