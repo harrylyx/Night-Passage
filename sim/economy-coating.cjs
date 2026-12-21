@@ -19,7 +19,7 @@ function diagnosticEngine(minimum=5,assisted=1,countAurora=false){
     if(has('scale'))natural.add('scale');
     ${countAurora?"for(const s of steps)if(s.coating&&g.finish[s.source]===3)natural.add(s.source);":""}
     if(chain>=5)step('五件齐鸣',0,0,natural.size>=${minimum}?2:${assisted});`);
- // Only the checked-in local module is evaluated. No experiment code enters dist/.
+ // Only the checked-in local module is evaluated. No experiment code enters the game.
  const sandbox={exports:{}};
  new Function('module',source)(sandbox);
  return sandbox.exports;

@@ -1,6 +1,6 @@
 'use strict'
 
-// Test the existing Godot Web export, not the original HTML implementation.
+// Test both Godot Web exports.
 // Requires Playwright and Chrome (same setup as tests/browser.cjs).
 // Run: node tests/godot-web.cjs [export directory]
 // Each viewport gets a new browser context on an ephemeral localhost origin.
@@ -31,7 +31,7 @@ const server = http.createServer((req, res) => {
 })
 
 const wait = (page, predicate, arg) => page.waitForFunction(predicate, arg, {timeout:15000})
-async function check(browser, origin, width, height, dpr) {
+async function check(browser, origin, width, height, dpr, crateOnly=false) {
   const ctx = await browser.newContext({
     viewport:{width,height}, deviceScaleFactor:dpr, isMobile:true, hasTouch:true,
   })
@@ -71,8 +71,27 @@ async function check(browser, origin, width, height, dpr) {
     const scale = Math.min(bounds.width/540,bounds.height/960)
     const x0 = bounds.x + (bounds.width-540*scale)/2
     const y0 = bounds.y + (bounds.height-960*scale)/2
-    const tap = (x,y) => page.touchscreen.tap(Math.round(x0+x*scale),Math.round(y0+y*scale))
-    const capture = name => process.env.CAPTURE_OUT && page.screenshot({path:path.join(process.env.CAPTURE_OUT,width+"-"+name+".png")})
+    const px = x => Math.round(x0+x*scale)
+    const py = y => Math.round(y0+y*scale)
+    const tap = (x,y) => page.touchscreen.tap(px(x),py(y))
+    const cdp = await ctx.newCDPSession(page)
+    const contact = (type,x=0,y=0) => cdp.send('Input.dispatchTouchEvent',{type,
+      touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x:px(x),y:py(y),id:0}]})
+    const drag = async (x,from,to) => {
+      await contact('touchStart',x,from)
+      for(let step=1;step<=10;step++){
+        await contact('touchMove',x,from+(to-from)*step/10)
+        await page.waitForTimeout(18)
+      }
+      await page.waitForTimeout(110)
+      await contact('touchEnd')
+      await page.waitForTimeout(320)
+    }
+    const resetScroll = async () => {
+      await page.mouse.move(px(288),py(580))
+      await page.mouse.wheel(0,-6000)
+      await page.waitForTimeout(260)
+    }
     const cards = [3,16,29,11,24]
     const hand = [...start.state.g.hand].sort((i,j) => {
       const a=start.state.g.deck[i], b=start.state.g.deck[j]
@@ -99,29 +118,71 @@ async function check(browser, origin, width, height, dpr) {
     let saved = await page.evaluate(() => window.__npQa.find(e=>e.request.op==='store').response)
     assert.equal(saved.g.status,'store')
     assert.equal(saved.g.coins,played.g.coins)
+    if(crateOnly){
+      await page.waitForTimeout(360)
+      const before=await page.evaluate(()=>window.__npQa.length)
+      // Start on a purchase button. The sealed crate is initially below the fold.
+      await drag(450,694,491)
+      await tap(270,669)
+      await page.waitForTimeout(350)
+      assert.equal(await page.evaluate(()=>window.__npQa.length),before)
+      await tap(247,500)
+      await page.waitForTimeout(350)
+      assert.equal(await page.evaluate(()=>window.__npQa.length),before)
+      await tap(247,595)
+      await page.waitForTimeout(350)
+      assert.equal(await page.evaluate(()=>window.__npQa.length),before)
+      await tap(423,288)
+      await wait(page, () => window.__npQa.some(e => e.request.op==='supply'))
+      const claim=await page.evaluate(()=>window.__npQa.find(e=>e.request.op==='supply'))
+      assert.deepEqual(claim.request.args,["cache",0])
+      assert.equal(claim.response.g.coins,saved.g.coins-6)
+      assert.equal(claim.response.g.crate,true)
+      assert.deepEqual(claim.response.g.items,[saved.shop.gifts[0]])
+      const twice=await page.evaluate(()=>JSON.parse(window.nightSession(JSON.stringify({op:'supply',args:['cache',1]}))))
+      assert.ok(twice.error)
+      await page.waitForTimeout(300)
+      assert.deepEqual(errors,[])
+      console.log("PASS blind crate: sealed, individual and bulk reveal are free; first item costs exactly 6, second claim rejected")
+      return
+    }
     const gearSlot=saved.shop.stockGroups.relic[0], lessonSlot=saved.shop.stockGroups.lesson[0]
     const gear=saved.g.stock[gearSlot], lesson=saved.g.stock[lessonSlot]
     // Enter straight onto the shelf. Inspecting merchandise only changes the UI.
     await page.waitForTimeout(350)
-    await capture("supplies")
+    const beforeGestures=await page.evaluate(()=>window.__npQa.length)
+    await contact('touchStart',450,365)
+    await page.waitForTimeout(180)
+    assert.equal(await page.evaluate(()=>window.__npQa.length),beforeGestures)
+    await contact('touchCancel')
+    await page.waitForTimeout(340)
+    assert.equal(await page.evaluate(()=>window.__npQa.length),beforeGestures)
+    await drag(450,365,287) // Starts inside the first price / purchase pill.
+    assert.equal(await page.evaluate(()=>window.__npQa.length),beforeGestures,'price-pill swipe must not buy')
+    await resetScroll()
+    await drag(105,366,280) // Starts on item art: drag, not inspect.
+    assert.equal(await page.evaluate(()=>window.__npQa.length),beforeGestures)
+    await resetScroll()
     const callsBeforeInspect = await page.evaluate(()=>window.__npQa.length)
     await tap(106,366)
     await page.waitForTimeout(350)
-    await capture("item")
     assert.equal(await page.evaluate(()=>window.__npQa.length),callsBeforeInspect)
-    await tap(149,667)
+    await tap(169,641)
     await page.waitForTimeout(350)
-    await tap(419,373)
+    await tap(450,365)
     await wait(page, () => window.__npQa.filter(e=>e.request.op==='buy').length===1)
     const purchase=await page.evaluate(()=>window.__npQa.find(e=>e.request.op==='buy'))
     assert.deepEqual(purchase.request.args,[gearSlot])
     assert.ok(purchase.response.g.items.includes(gear.k))
     assert.equal(purchase.response.g.coins,saved.g.coins-gear.price)
     await page.waitForTimeout(350)
-    await tap(385,222)
+    await tap(251,192)
     await page.waitForTimeout(350)
-    await capture("upgrades")
-    await tap(250,650)
+    const beforeWorkshop=await page.evaluate(()=>window.__npQa.length)
+    await drag(450,457,361)
+    assert.equal(await page.evaluate(()=>window.__npQa.length),beforeWorkshop)
+    await resetScroll()
+    await tap(450,457)
     await wait(page, () => window.__npQa.filter(e=>e.request.op==='buy').length===2)
     const second=await page.evaluate(()=>window.__npQa.filter(e=>e.request.op==='buy').at(-1))
     assert.deepEqual(second.request.args,[lessonSlot])
@@ -166,16 +227,15 @@ async function check(browser, origin, width, height, dpr) {
     assert.equal(formalAgain.developer,false)
     assert.deepEqual(formalAgain.g,saved.g)
     await page.waitForTimeout(350)
-    await tap(193,850)
+    await tap(391,905)
     await page.waitForTimeout(350)
-    await capture("routes")
-    await tap(249,263)
+    await tap(170,360)
     await wait(page, () => window.__npQa.some(e => e.request.op === 'next'))
     const departed=await page.evaluate(()=>window.__npQa.find(e=>e.request.op==='next'))
     assert.deepEqual(departed.request.args,["safe"])
     assert.equal(departed.response.g.leg,saved.g.leg+1)
     assert.deepEqual(errors,[])
-    console.log(`PASS ${width}×${height} @${dpr}x: touch, 300-point hand, settlement, inspect without charging, buy, upgrade, depart, formal/dev same-origin save isolation`)
+    console.log(`PASS ${width}×${height} @${dpr}x: touch, 300-point hand, settlement, canceled touch, purchase/art swipe, inspect without charging, buy, upgrade, depart, formal/dev same-origin save isolation`)
   } finally { await ctx.close() }
 }
 
@@ -185,7 +245,8 @@ async function check(browser, origin, width, height, dpr) {
   let browser
   try {
     browser = await chromium.launch({channel:'chrome',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
-    for (const size of [[390,844,3],[320,568,2]]) await check(browser,origin,...size)
+    if(process.env.CRATE_ONLY) await check(browser,origin,390,844,3,true)
+    else for (const size of [[390,844,3],[320,568,2]]) await check(browser,origin,...size)
   } finally {
     await browser?.close()
     server.close()

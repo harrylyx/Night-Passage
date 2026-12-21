@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
-const F=require('../dist/fleet'),{run}=require('./routes.cjs');
+const F=require('../rules/fleet'),{run}=require('./routes.cjs');
 const {plans,follow,sample,policies,cap}=require('../sim/economy.cjs');
 const {alternate}=require('../sim/economy-coating.cjs');
 const {summarize}=require('../sim/economy-report.cjs');

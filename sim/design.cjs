@@ -2,7 +2,7 @@
 'use strict';
 const {isMainThread,Worker,parentPort,workerData}=require('node:worker_threads');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const {run,plans}=require('../tests/routes.cjs'),fleet=require('../dist/fleet'),lab=require('../lab/conditions');
+const {run,plans}=require('../tests/routes.cjs'),fleet=require('../rules/fleet'),lab=require('../lab/conditions');
 const flush=['同花',5,'dyehouse coral foam surge heart flare geyser school chart compass'];
 const pair=['对子',1,'pearl duet rope habit chart anchor lantern helm chain compass flare'];
 const straight=['顺子',4,'gap sextant harpoon stride school chart compass chain helm'];

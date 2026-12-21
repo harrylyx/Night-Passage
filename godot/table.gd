@@ -35,6 +35,8 @@ var script_index = 0
 var deck_count = 0
 var hovered = -1
 var menu_open = false
+var commands=[]
+var last_action_state=[]
 var speed = 1.
 var motion = 1.
 var queued_demo = []
@@ -56,8 +58,21 @@ func _ready():
 	setup_art()
 	add_child(fx)
 	pages = preload("res://pages.gd").new()
-	add_child(pages)
 	pages.table = self
+	for i in 2:
+		var action=preload("res://keycap.gd").new()
+		action.table=self
+		action.role="sail" if i else "plain"
+		action.face_width=218 if i else 174
+		action.face_height=48
+		action.font_size=22
+		action.focus_mode=FOCUS_NONE
+		action.position=Vector2(262 if i else 43,885)
+		action.custom_minimum_size=Vector2(234 if i else 195,75)
+		action.pressed.connect(table_action.bind(i))
+		commands.append(action)
+		add_child(action)
+	add_child(pages)
 	var options = OS.get_cmdline_user_args()
 	demo = rules.dev() and "--demo" in options
 	smoke = "--smoke" in options
@@ -100,6 +115,7 @@ func _exit_tree():
 func start_session(trial):
 	if trial and not rules.dev():return
 	pages.close()
+	pages.reset_crate_ui()
 	var settings = prefs
 	var data = rules.begin(trial)
 	if data.has("error"):
@@ -145,6 +161,7 @@ func command(op,args=[],page=""):
 	var wind = boost
 	pages.close()
 	if op=="next" or op=="new":
+		pages.reset_crate_ui()
 		cards.clear()
 		gear_time.clear()
 		fx.play("cardFan1",-11.)
@@ -355,8 +372,31 @@ func rolled(before,after_text,value,fraction):
 		label_text=label_text.left(-3)
 	return label_text+grouped
 
+func table_action(i):
+	if menu_open:return
+	last_input=time
+	if phase!="idle":
+		if i==0:skip()
+	else:submit("play" if i else "discard")
+
+func refresh_actions():
+	var busy=phase!="idle"
+	var stamp=[busy,menu_open,boost,g.throws,g.plays,selection.size()]
+	if stamp==last_action_state:return
+	last_action_state=stamp
+	for i in 2:
+		var b=commands[i]
+		b.visible=not menu_open
+		b.glyph=("sail" if i else ("fast" if busy else "discard"))
+		b.caption=("乘风出牌" if boost else "出牌  %d"%g.plays) if i else ("跳过计分" if busy else "弃牌  %d"%g.throws)
+		b.accessibility_name=b.caption
+		b.disabled=(busy and i==1) or (not busy and (not selection or (i==0 and g.throws==0)))
+		b.mouse_default_cursor_shape=CURSOR_ARROW if b.disabled else CURSOR_POINTING_HAND
+		b.queue_redraw()
+
 func _process(delta):
 	if not g:return
+	refresh_actions()
 	time+=delta
 	var dt=minf(delta,.033)
 	wave_energy=lerpf(wave_energy,wave_target,1.-exp(-5.*delta))
@@ -522,19 +562,19 @@ func draw_tools():
 		var r=Rect2(-side*.5,-33,side,66)
 		if key:
 			var color=[LIGHT,BLUE,Color("dcafff"),GOLD][int(meta.quality[key])]
-			box(r,Color("122c45"),color,9)
+			box(r,Color("0b2334"),Color(color,.38),9)
 			if a<.44:
 				draw_arc(Vector2.ZERO,30+18*a/.44,0,TAU,50,Color(GOLD,1.-a/.44),2.,true)
 				draw_circle(Vector2.ZERO,30,Color(GOLD,(1.-a/.44)*.25))
 			var stamp=svg("item"+key,engravings.gears[key])
-			draw_texture_rect(stamp,r.grow(-4),false)
+			draw_texture_rect(stamp,r.grow(-8),false)
 			if g.finish.has(key):jewel(Vector2(0,28),5,MINT)
 		else:
-			box(r,Color("0a2034"),Color("38576a"),9)
-			draw_arc(Vector2.ZERO,17.,0.,TAU,36,Color("345064"),1.,true)
-			symbol("anchor",Vector2.ZERO,21,Color("47667a"))
+			draw_circle(Vector2.ZERO,24,Color("061a2bb0"),true,-1.,true)
+			draw_arc(Vector2.ZERO,24.,0.,TAU,64,Color("2a4959"),1.,true)
+			symbol("anchor",Vector2.ZERO,23,Color("51717f"))
 		normal()
-	box(Rect2(16,379,508,39),Color("102e43"),Color("295064"),6)
+	rule(Vector2(24,371),Vector2(516,371),Color("2b475b"))
 	pip(g.breeze,Vector2(37,398),23,BLUE)
 	label("顺风",53,398,45,17,CREAM)
 	for i in int(state.cap):
@@ -542,12 +582,15 @@ func draw_tools():
 		var x=111+dx*i
 		draw_colored_polygon(PackedVector2Array([Vector2(x+4,392),Vector2(x+dx-3,392),Vector2(x+dx-7,405),Vector2(x,405)]),MINT if i<g.tide else Color("365165"))
 	label("%d / %d"%[g.tide,state.cap],289,398,62,16,LIGHT,latin)
-	box(Rect2(364,379,160,39),MINT if boost else Color("123d4c"),MINT if g.tide>=3 else HAIR,6)
+	if boost:box(Rect2(364,379,160,39),MINT,Color.TRANSPARENT,5)
+	else:rule(Vector2(361,387),Vector2(361,409),HAIR)
 	symbol("sail",Vector2(389,398),22,INK if boost else MINT)
 	label("已乘风 ×2" if boost else "乘风 ×2",406,398,101,17,INK if boost else MINT)
 
 func draw_score():
-	trim(Rect2(16,428,508,122),Color("d5b479"))
+	for y in [428,550]:
+		rule(Vector2(16,y),Vector2(524,y),Color("847352"))
+		for x in [17,523]:jewel(Vector2(x,y),4)
 	var caption=""
 	var center=Vector2(270,475)
 	if phase in ["crest","collect"]:
@@ -584,13 +627,23 @@ func draw_score():
 		label(rolled(previous_beat.b,beat.right,beat.b,fraction),297,477+mult_y,179,36,Color("ffad85"),NUM,HORIZONTAL_ALIGNMENT_LEFT)
 	elif preview:
 		var title=meta.hands[int(preview.h)][0]
-		label(title,42,454,171,22,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
-		label("预计 "+preview.total,212,454,182,20,GOLD)
-		box(Rect2(413,438,86,38),Color("204257"),GOLD,5)
-		label("明细 ›",413,456,86,17,GOLD)
-		label(preview.steps[-1].left,51,495,191,28,BLUE,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
-		label("×",246,495,48,23,GOLD,latin)
-		label(preview.steps[-1].right,299,495,190,28,Color("ffad85"),NUM,HORIZONTAL_ALIGNMENT_LEFT)
+		label(title,35,467,158,26,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
+		label("明细 ›",35,509,120,17,GOLD,small,HORIZONTAL_ALIGNMENT_LEFT)
+		var chips=preview.steps[-1].left
+		var mult=preview.steps[-1].right
+		var result=preview.total
+		if NUM.get_string_size(result,HORIZONTAL_ALIGNMENT_LEFT,-1,36).x+NUM.get_string_size(mult+chips,HORIZONTAL_ALIGNMENT_LEFT,-1,29).x<206:
+			var right=500
+			for part in [[result,36,GOLD,NUM],["=",21,LIGHT,latin],[mult,29,Color("ffb38a"),NUM],["×",21,LIGHT,latin],[chips,29,BLUE,NUM]]:
+				var span=part[3].get_string_size(part[0],HORIZONTAL_ALIGNMENT_LEFT,-1,part[1]).x
+				right-=span
+				label(part[0],right-1,468,span+2,part[1],part[2],part[3])
+				right-=14
+		else:
+			label(chips,157,453,140,21,BLUE,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
+			label("×",298,453,30,17,LIGHT,latin)
+			label(mult,333,453,170,21,Color("ffb38a"),NUM,HORIZONTAL_ALIGNMENT_LEFT)
+			label(result,179,482,325,28,GOLD,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
 		if preview.err:caption=preview.err
 		elif g.score+preview.points>=g.goal:caption="本手可达标   ·   潮能 +%d"%preview.gain
 		else:caption="距目标还差 %s   ·   潮能 +%d"%[remaining,preview.gain]
@@ -600,14 +653,14 @@ func draw_score():
 		elif state.hazard:head=state.hazard[1]
 		label(head,36,470,468,28,CREAM)
 		caption="每手可出 1～5 张牌"
-		if state.practice=="high" and g.round==0:caption="弃两张 10 和一张 7；选三张 5 与两张 K，乘风出牌"
-		elif state.practice=="single" and g.round==0:caption="选一张 5 出牌，查看普通得分"
-		elif state.practice=="long" and g.round==0:caption="只出黑桃 2，让手中九张 K 连续触发"
+		if str(state.practice)=="high" and g.round==0:caption="弃两张 10 和一张 7；选三张 5 与两张 K，乘风出牌"
+		elif str(state.practice)=="single" and g.round==0:caption="选一张 5 出牌，查看普通得分"
+		elif str(state.practice)=="long" and g.round==0:caption="只出黑桃 2，让手中九张 K 连续触发"
 		elif state.hazard:caption=state.hazard[2]
 		elif g.round==0 and g.leg==0 and g.seed=="LUNA10":caption="试试三张 5 和两张 K，组成葫芦"
 		elif state.last:caption="上手复盘 ›   "+meta.hands[int(state.last.h)][0]+"    ·    "+state.last.total
-	label(caption,31,528,478,17,CREAM,small)
-	for x in [16,524]:jewel(Vector2(x,489),5)
+	if preview and phase=="idle":label(caption,141,509,363,18,CREAM,small,HORIZONTAL_ALIGNMENT_RIGHT)
+	else:label(caption,31,525,478,17,CREAM,small)
 
 func draw_deck():
 	label("手牌  %d / 5"%selection.size(),17,575,108,17,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
@@ -620,20 +673,6 @@ func draw_deck():
 		if id not in selection:draw_card(id)
 	for id in selection:
 		if cards.has(id):draw_card(id)
-	var busy=phase!="idle"
-	var actions=["跳过计分" if busy else "弃牌  %d"%g.throws,"乘风出牌" if boost else "出牌  %d"%g.plays]
-	for i in 2:
-		var r=Rect2(16+260*i,897,248,54)
-		var dark=Color("154561") if not i else Color("e5ae64")
-		var bright=Color("265e76") if not i else Color("ffdb93")
-		var fg=CREAM if not i else INK
-		box(Rect2(r.position+Vector2(0,4),r.size),Color("03101e"),Color("37505e") if not i else Color("956137"),10,2)
-		box(r,dark,BLUE if not i else CREAM,10,2)
-		box(Rect2(r.position+Vector2(3,3),r.size-Vector2(6,11)),bright,Color.TRANSPARENT,7)
-		symbol(["fast" if busy else "discard","sail"][i],r.position+Vector2(60,26),24,fg)
-		label(actions[i],r.position.x+82,922,119,22,fg)
-		for b in [14,234]:jewel(r.position+Vector2(b,26),3,fg)
-		if busy and i:box(r,Color("07192a70"),Color.TRANSPARENT,10)
 
 func draw_card(id):
 	var c=cards[id]
@@ -735,9 +774,7 @@ func _gui_input(event):
 	var p=event.position
 	var x=p.x
 	var y=p.y
-	if phase!="idle":
-		if y>892 and x<270:skip()
-		return
+	if phase!="idle":return
 	if y<65:
 		if rules.dev() and x>=182 and x<246:
 			if state.practice:start_session(false)
@@ -771,7 +808,7 @@ func _gui_input(event):
 	elif y<891:
 		var id=card_at(p)
 		if id>=0:pick(id)
-	else:submit("discard" if x<270 else "play")
+
 
 func _unhandled_key_input(event):
 	if not g or not event.pressed or event.echo:return

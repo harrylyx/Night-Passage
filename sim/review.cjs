@@ -1,6 +1,6 @@
 'use strict';
 // Paired voyages through the live browser engine and ordinary shop.
-const F=require('../dist/fleet'),{run,plans}=require('../tests/routes.cjs');
+const F=require('../rules/fleet'),{run,plans}=require('../tests/routes.cjs');
 const engine=process.argv[4]==='legacy'?require('../lab/conditions').engine(F,'A'):F;
 const n=Number(process.argv[2]||200),prefix=process.argv[3]||'SEA';
 if(!Number.isInteger(n)||n<1||!/^[A-Z0-9]{1,12}$/.test(prefix+(n-1)))throw Error('Invalid sample or prefix');

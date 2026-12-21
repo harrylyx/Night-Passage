@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const F=require('../dist/fleet'),createJournal=require('../dist/journal');
+const F=require('../rules/fleet'),createJournal=require('../rules/journal');
 
 test('only committed hands count, including those below target, ties keep their origin',()=>{
  const g=F.start('LUNA10'),prefs={best:0},j=createJournal(null,prefs,g);

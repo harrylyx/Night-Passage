@@ -3,7 +3,8 @@ const {test} = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const F = require('../dist/fleet')
+const F = require('../rules/fleet')
+const withTrials = require('../rules/developer.cjs')
 const pilot = require('./pilot.cjs')
 const read = name => fs.readFileSync(path.join(__dirname,'..',name),'utf8')
 const source=read('godot/rules.txt')
@@ -13,8 +14,8 @@ function session(developer=false){
   return (op,...args)=>JSON.parse(reply(JSON.stringify({op,args})))
 }
 test('packaged Godot rules track the original rules, journal and session',()=>{
-  assert.equal(source,['dist/fleet.js','dist/journal.js','tools/godot/session.js'].map(read).join('\n'))
-  assert.equal(devSource,"const NIGHT_DEVELOPER = true;\n"+['dist-dev/fleet.js','dist/journal.js','tools/godot/session.js'].map(read).join('\n'))
+  assert.equal(source,['rules/fleet.js','rules/journal.js','tools/godot/session.js'].map(read).join('\n'))
+  assert.equal(devSource,"const NIGHT_DEVELOPER = true;\n"+[withTrials(read('rules/fleet.js')),read('rules/journal.js'),read('tools/godot/session.js')].join('\n'))
   const art=JSON.parse(read('godot/assets/engravings.json'))
   assert.deepEqual(Object.keys(art.gears),Object.keys(F.relics))
 })
@@ -135,7 +136,7 @@ function FmtOriginal(g,ids){
 }
 
 test('developer try-on matches original developer ownership, cost, capacity and no sell count',()=>{
-  const devFleet=require('../dist-dev/fleet')
+  const devFleet=new Function(devSource+'\nreturn Fleet')()
   const send=session(true)
   const start=send('init','',false)
   assert.equal(start.developer,true)

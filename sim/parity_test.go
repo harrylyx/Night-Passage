@@ -13,7 +13,7 @@ import (
 )
 
 func TestRulesCurrent(t *testing.T) {
-	data, err := os.ReadFile("../dist/fleet.js")
+	data, err := os.ReadFile("../rules/fleet.js")
 	if err != nil {
 		t.Fatal(err)
 	}

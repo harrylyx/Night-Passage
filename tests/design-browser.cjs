@@ -7,7 +7,6 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),path
    const page=await browser.newPage({viewport:{width,height:900},offline:true});
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto(pathToFileURL(path.resolve(__dirname,'../sim/design/index.html')).href);
-   await page.screenshot({path:path.resolve(__dirname,'../output/playwright/review/design-'+width+'.png')});
    assert.equal(await page.evaluate(()=>document.body.scrollWidth),width);
    for(const plan of ['同花','对子','留牌','顺子']){
     await page.selectOption('#plan',plan);

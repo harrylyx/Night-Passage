@@ -53,6 +53,7 @@ func water(bounds, distant):
 
 func setup_art():
 	engravings = JSON.parse_string(FileAccess.get_file_as_string("res://assets/engravings.json"))
+	preload("res://trinkets.gd").install(engravings)
 	latin = ThemeDB.fallback_font
 	small = TEXT
 	big = SONG
@@ -147,3 +148,10 @@ func scenery(region,vessel,storm):
 		ship.texture=svg("sail"+str(vessel),regions.sails[vessel]) if vessel else preload("res://assets/ship.svg")
 		last_ship=vessel
 	sky.modulate=Color("8597c4") if storm else Color.WHITE
+
+func key_icon(key):
+	if key=="coin":
+		return svg(key,'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 24 24"><defs><linearGradient id="gold" x1="0" x2=".8" y2="1"><stop stop-color="#ffffbd"/><stop offset=".52" stop-color="#ffc85c"/><stop offset="1" stop-color="#bc6d2a"/></linearGradient></defs><circle cx="12" cy="12" r="11" fill="url(#gold)" stroke="#ffd788"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="#ae5f21" stroke-width="1.2"/><path fill="#985321" d="M12 4L14 10L19 12L14 14L12 20L10 14L5 12L10 10Z"/><path fill="#fffbb8" d="M12 6L14 10L12 12Z"/></svg>')
+	var d=engravings.paths.get(key,"")
+	if key=="refresh":d="M21 9a9 9 0 0 0-15-4L3 8m0-5v5h5m-5 7a9 9 0 0 0 15 4l3-3m0 5v-5h-5"
+	return svg("key-"+key,'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 24 24"><path fill="none" stroke="#fff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" d="'+d+'"/></svg>')

@@ -3,7 +3,7 @@
 'use strict';
 const {isMainThread,Worker,parentPort,workerData}=require('node:worker_threads');
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
-const F=require('../dist/fleet'),{run}=require('../tests/routes.cjs'),{strategies}=require('./design.cjs');
+const F=require('../rules/fleet'),{run}=require('../tests/routes.cjs'),{strategies}=require('./design.cjs');
 const original=require('../lab/conditions').engine(F,'A');
 const masks=Array.from({length:255},(_,i)=>Array.from({length:8},(_,j)=>j).filter(j=>(i+1)&(1<<j))).filter(a=>a.length<=5);
 function opening(source,items){

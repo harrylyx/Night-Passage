@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
-const F=require('../dist/fleet'),{plans}=require('../sim/economy.cjs');
+const F=require('../rules/fleet'),{plans}=require('../sim/economy.cjs');
 const {model,checkpoint,voyage,variants,legs}=require('../sim/economy-steel.cjs');
 const {invest}=require('../sim/economy-treasury.cjs');
 function csv(file){

@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const path=require('node:path'),fs=require('node:fs'),F=require('../dist/fleet');
+const path=require('node:path'),fs=require('node:fs'),F=require('../rules/fleet');
 const {rules,premium,trial}=require('../sim/economy-trials.cjs');
 const {plans}=require('../sim/economy.cjs');
 const {invest,options}=require('../sim/economy-treasury.cjs');

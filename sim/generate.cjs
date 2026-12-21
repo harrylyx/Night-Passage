@@ -1,7 +1,7 @@
 // Export static data only. The Go binary has no runtime JS dependency.
-const F=require('../dist/fleet.js'), {plans}=require('../tests/routes.cjs');
+const F=require('../rules/fleet.js'), {plans}=require('../tests/routes.cjs');
 const fs=require('node:fs'), crypto=require('node:crypto');
-const hash=crypto.createHash('sha256').update(fs.readFileSync('../dist/fleet.js')).digest('hex');
+const hash=crypto.createHash('sha256').update(fs.readFileSync('../rules/fleet.js')).digest('hex');
 // This benchmark models the standard shelf and cache pool only.
 const names=Object.keys(F.relics).filter(k=>!Object.hasOwn(F.specials,k));
 const id=(s,prefix='r')=>prefix+s[0].toUpperCase()+s.slice(1);

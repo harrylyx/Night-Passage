@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const F=require('../dist/fleet'),pilot=require('./pilot.cjs');
+const F=require('../rules/fleet'),pilot=require('./pilot.cjs');
 const fresh=()=>F.start('LUNA10');
 test('52 unique cards, reproducible deal, opening resources',()=>{
  const g=fresh();

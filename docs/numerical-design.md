@@ -4,7 +4,7 @@
 
 LocalThunk 在 [GameDiscoverCo 访谈](https://newsletter.gamediscover.co/p/how-balatro-hit-1-million-sales-in)里谈到，极端组合能让玩家看到系统的深度，过于明显的优势又会让选择失去意义。他在 [Rogueliker 访谈](https://rogueliker.com/balatro-interview/)里给出一个实用判断，观察某张牌是否挤掉了周围的策略，或者几乎没有人愿意选它。下面把这两个问题用于夜航。数值来自本项目，建议仍需试玩。
 
-> 3.2 已采用每港限染一次。下文的同港两次染色是旧规则的成本对照，可在[试玩版](../dist-lab/index.html) A 组复现。参见[数值结论](playtest.md)。
+> 3.2 已采用每港限染一次。下文的同港两次染色是旧规则的成本对照，可在[数值实验](../sim/README.md) A 组复现。参见[数值结论](playtest.md)。
 
 ## 一、从希望玩家做的决定反推数值
 

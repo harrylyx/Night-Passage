@@ -1,25 +1,12 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const path=require('node:path'),fs=require('node:fs'),{execFileSync}=require('node:child_process');
-const F=require('../dist/fleet'),D=require('../dist-dev/fleet');
-test('offline packages match playable files and only developer includes trials',()=>{
- const root=path.resolve(__dirname,'..');
- for(const [edition,dir] of [['Release','dist'],['Developer','dist-dev']]){
-  const zip=path.join(root,'Night-Passage-'+edition+'.zip');
-  const entries=execFileSync('unzip',['-Z1',zip],{encoding:'utf8'}).trim().split('\n');
-  const expected=fs.readdirSync(path.join(root,'dist'),{recursive:true,withFileTypes:true})
-    .filter(f=>f.isFile()).map(f=>path.relative(path.join(root,'dist'),path.join(f.parentPath,f.name)));
-  assert.deepEqual(entries.sort(),expected.sort());
-  for(const file of entries){
-   const bytes=execFileSync('unzip',['-p',zip,file]);
-   assert.ok(bytes.equals(fs.readFileSync(path.join(root,dir,file))),file);
-   if(!/\.(js|html|css)$/.test(file))continue;
-   const src=bytes.toString();
-   assert.doesNotMatch(src,/PassageLab|labLog|night-passage:lab|loadSample|downloadLab/);
-   assert.doesNotMatch(src,/commission\(|case 'order'|订购/);
-   if(dir==='dist')assert.doesNotMatch(src,/tryGear|trial-launch|night-passage:dev|试装/);
-  }
- }
+const fs=require('node:fs'), path=require('node:path');
+const F=require('../rules/fleet');
+const release=fs.readFileSync(path.resolve(__dirname,'../godot/rules.txt'),'utf8');
+const developer=fs.readFileSync(path.resolve(__dirname,'../godot/rules-dev.txt'),'utf8');
+const D=new Function(developer+'\nreturn Fleet')();
+test('only the developer rule bundle offers trials',()=>{
+ assert.doesNotMatch(release,/function tryGear|const NIGHT_DEVELOPER = true/);
  assert.equal(F.tryGear,undefined);
  assert.equal(typeof D.tryGear,'function');
 });

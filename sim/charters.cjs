@@ -3,7 +3,7 @@
 // Run with node sim/charters.cjs [sample size] [seed prefix] [mode] [engine path].
 const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads');
 const path=require('node:path');
-const F=require(path.resolve(process.argv[5]||path.join(__dirname,'../dist/fleet.js')));
+const F=require(path.resolve(process.argv[5]||path.join(__dirname,'../rules/fleet.js')));
 const guideOffer=require('../sim/guide-offer.cjs')(F);
 const plans=[...F.builds,
   {name:'只堆点数',keys:['ballast','scale','anchor','owl','lantern'],bare:true},

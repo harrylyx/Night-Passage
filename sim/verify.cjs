@@ -1,5 +1,5 @@
 // Independent reference: use the shipped engine and its existing JS pilot.
-const F=require('../dist/fleet'),{run,plans}=require('../tests/routes.cjs');
+const F=require('../rules/fleet'),{run,plans}=require('../tests/routes.cjs');
 const keys=Object.keys(F.relics);
 const snapshot=g=>[g.leg,g.score,g.goal,g.coins,g.tide,g.record,g.rng,g.deck.length,g.wave,g.rig,
  g.plays,g.throws,g.items.map(x=>keys.indexOf(x)),g.levels.slice(),g.hand.slice(),g.stack.slice(),

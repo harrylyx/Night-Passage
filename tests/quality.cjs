@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process'),path=require('node:path');
-const F=require('../dist/fleet.js');
+const F=require('../rules/fleet.js');
 const fs=require('node:fs'),archive=process.env.BASELINE_22_ZIP||path.resolve(__dirname,'../Night-Passage-2.2.zip');
 const source=fs.existsSync(archive)?execFileSync('unzip',['-p',archive,'fleet.js'],{encoding:'utf8'}):null;
 const B=source?new Function('module',source+'\nreturn module.exports;')({}):null;

@@ -114,7 +114,32 @@ func run(t):
 	t.pick(int(t.g.hand[0]))
 	t.submit("play")
 	check(t.phase=="idle","fast/calm skips scoring")
+	t.start_session(false)
+	for id in [3,16,29,11,24]:t.pick(id)
+	t.submit("play")
+	t.skip()
+	t.command("store")
+	var gifts=t.state.shop.gifts.duplicate()
+	var money=t.g.coins
+	t.pages.open("crate")
+	await tree.process_frame
+	var hidden=0
+	for label in t.pages.list.find_children("*","Label",true,false):
+		if label.text.contains("未揭晓"):hidden+=1
+	check(hidden==3 and t.g.coins==money,"crate starts sealed and free")
+	t.pages.claim_crate(0)
+	check(not t.g.crate and t.g.coins==money,"sealed crate cannot charge")
+	t.pages.reveal_crate(1)
+	check(t.pages.crate_revealed==1 and t.g.coins==money,"reveal one without charging")
+	t.pages.back()
+	t.pages.open("crate")
+	check(t.pages.crate_revealed==1 and t.state.shop.gifts==gifts,"returning to crate keeps reveal and stock")
+	t.pages.reveal_crate(3)
+	check(t.pages.crate_revealed==3 and t.g.coins==money,"reveal all without charging")
+	t.pages.claim_crate(0)
+	check(t.g.crate and t.g.items==[gifts[0]] and t.g.coins==money-6,"pay six once for one revealed item")
+	check(t.rules.request("supply",["cache",1]).has("error") and t.g.coins==money-6,"second crate claim rejected")
 	if not failures:
-		print("PASS Godot "+("developer | 10 / 14,444,652 / 28,889,304 | 166 steps" if t.rules.dev() else "formal | no developer commands") + " | 300 | shop | refit | voyage | settings")
+		print("PASS Godot "+("developer | 10 / 14,444,652 / 28,889,304 | 166 steps" if t.rules.dev() else "formal | no developer commands") + " | 300 | shop | refit | voyage | settings | sealed crate")
 	else:print("FAILED ",failures)
 	tree.quit(failures.size())

@@ -3,7 +3,7 @@
 // The straight pilot already removes two cards per visit, so exclude that plan.
 const {isMainThread,Worker,parentPort,workerData}=require('node:worker_threads');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
-const {plans}=require('./economy.cjs'),{run}=require('../tests/routes.cjs'),F=require('../dist/fleet');
+const {plans}=require('./economy.cjs'),{run}=require('../tests/routes.cjs'),F=require('../rules/fleet');
 const {interval}=require('./economy-report.cjs'),{shop}=require('./economy-coating.cjs'),{purchases}=require('./economy-order.cjs');
 const arms=[['不精简不淬钢',false,false],['只精简',true,false],['只淬钢加赤印',false,true],['精简后淬钢加赤印',true,true]];
 const routes=plans.filter(p=>p[0]!=='顺子');

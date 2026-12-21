@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const F=require('../dist/fleet.js');
+const F=require('../rules/fleet.js');
 const guideOffer=require('../sim/guide-offer.cjs')(F);
 function* combos(a,k,start=0){
  if(!k){yield [];return;}

@@ -1,7 +1,7 @@
 'use strict';
 // A different seed batch with the shipping engine. Extra gear must actually
 // appear in the sixth slot, be affordable and compete for one of five spaces.
-const F=require('../dist/fleet'),{run,plans}=require('../tests/routes.cjs');
+const F=require('../rules/fleet'),{run,plans}=require('../tests/routes.cjs');
 const lab=require('../lab/conditions');
 const n=Number(process.argv[2]||500),prefix=process.argv[3]||'FOG';
 if(!Number.isInteger(n)||n<1||!/^[A-Z0-9]{1,12}$/.test(prefix+(n-1)))throw Error('Invalid sample or prefix');

@@ -7,7 +7,7 @@ from fontTools.ttLib import TTFont
 
 dist = Path(__file__).resolve().parents[2] / "godot"
 text = "".join(f.read_text() for f in dist.iterdir() if f.suffix in {".gd", ".txt"})
-chars = sorted(set(re.findall(r"[\u3000-\u303f\u3400-\u9fff\uff01-\uff60]", text)))
+chars = sorted(set(re.findall(r"[\u3000-\u303f\u3400-\u9fff\uff01-\uff60]", text)) | set(map(chr, range(32, 127))) | set("·×›"))
 for weight in ("SemiBold", "Heavy"):
     font = TTFont(Path(sys.argv[1]) / f"SourceHanSerifSC-{weight}.otf", recalcTimestamp=False)
     options = subset.Options()

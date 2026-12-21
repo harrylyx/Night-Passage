@@ -1,5 +1,5 @@
 'use strict';
-const test=require('node:test'),assert=require('node:assert/strict'),F=require('../dist/fleet');
+const test=require('node:test'),assert=require('node:assert/strict'),F=require('../rules/fleet');
 const guideOffer=require('../sim/guide-offer.cjs')(F);
 const fresh=(items=[],hand=[0,24,1,2,3,4,5,6])=>{
  const g=F.start('STACK');g.items=items;g.hand=hand;g.stack=g.deck.map(c=>c.id).filter(i=>!hand.includes(i));g.goal=1e80;return g;

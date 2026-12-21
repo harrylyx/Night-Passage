@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const F=require('../dist/fleet.js');
+const F=require('../rules/fleet.js');
 function port(){
  const g=F.start('LUNA10');
  F.play(g,g.hand.filter(i=>[5,13].includes(g.deck[i].r)));F.store(g);return g;

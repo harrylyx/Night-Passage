@@ -3,7 +3,12 @@ extends Control
 var table
 var title
 var sub
+const HARBOR_SCROLL = ["store","services","crate","inspect_stock","buy","yard","alter","repair","yard_confirm","exchange","event","routes","tools","gear"]
 var harbor_tab="store"
+var crate_key=""
+var crate_revealed=0
+var shelf_offset=0
+var web_cancel_callback
 var list
 var footer
 var current = ""
@@ -32,6 +37,23 @@ var lab_slots_label: Label
 func _ready():
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	hide()
+	if OS.has_feature("web"):
+		# Godot Web translates touchcancel to touchend, so cancel any armed port
+		# button before the engine receives that synthetic release.
+		var canvas=JavaScriptBridge.get_interface("document").getElementById("canvas")
+		if canvas:
+			web_cancel_callback=JavaScriptBridge.create_callback(_web_touch_canceled)
+			canvas.addEventListener("touchcancel",web_cancel_callback,true)
+
+func _web_touch_canceled(_args):
+	cancel_port_press()
+
+func _input(event):
+	if event is InputEventMouseButton and event.is_canceled():cancel_port_press()
+
+func cancel_port_press():
+	if visible and current in HARBOR_SCROLL and is_instance_valid(container):
+		container.propagate_notification(NOTIFICATION_SCROLL_BEGIN)
 
 func close():
 	if is_instance_valid(replay_timer):
@@ -84,13 +106,20 @@ func txt(s,sz=17,col=Color("b7d2d9"),where=null):
 	return l
 
 func row(s,cb=Callable(),special=false,where=null):
+	if where and where==footer:
+		var key=harbor_action(s,cb,footer,"sail" if special else "plain")
+		key.face_height=48
+		key.font_size=20
+		if current in ["settings","confirm","fleet"] and not state.practice:
+			key.face_width=192
+		return key
 	var b=Button.new()
-	var edge=table.GOLD if special else Color("345568")
-	var bg=Color("654727") if special else Color("103149")
-	b.add_theme_stylebox_override("normal",style(bg,edge))
-	b.add_theme_stylebox_override("hover",style(bg.lightened(.11),table.GOLD))
-	b.add_theme_stylebox_override("pressed",style(bg.darkened(.15),table.MINT))
-	b.add_theme_stylebox_override("disabled",style(Color("0b2337"),Color("18384e")))
+	var edge=Color("b28d59") if special else Color("2c4b5a")
+	var bg=Color("44301d") if special else Color("102b3a")
+	b.add_theme_stylebox_override("normal",style(bg,edge,14))
+	b.add_theme_stylebox_override("hover",style(bg.lightened(.08),Color("bb9b6b"),14))
+	b.add_theme_stylebox_override("pressed",style(bg.darkened(.18),Color("82b2af"),14))
+	b.add_theme_stylebox_override("disabled",style(Color("0b2030"),Color("18384e"),14))
 	b.add_theme_color_override("font_color",table.CREAM)
 	b.add_theme_color_override("font_hover_color",table.GOLD)
 	b.add_theme_color_override("font_disabled_color",table.LIGHT)
@@ -126,6 +155,8 @@ func open(key,value=null):
 	var prev=current
 	if key=="supplies":key="store"
 	if key in ["store","services"]:harbor_tab=key
+	if prev=="store" and is_instance_valid(scroll):
+		shelf_offset=scroll.scroll_vertical
 	var old_offset=scroll.scroll_vertical if current==key and scroll else 0
 	close()
 	state=table.state
@@ -136,8 +167,14 @@ func open(key,value=null):
 	visible=true
 	table.menu_open=true
 	note_token+=1
+	if key in ["store","services","routes"]:
+		port_page(key)
+		if prev in ["inspect_stock","crate","tools","gear","settings","event","routes"] and key=="store" and is_instance_valid(scroll) and key!=prev:
+			old_offset=shelf_offset
+		if old_offset:scroll.set_deferred("scroll_vertical",old_offset)
+		return
 	var dark=ColorRect.new()
-	dark.color=Color("020d1cb8")
+	dark.color=Color("06141f") if g.status=="store" else Color("020d1cb8")
 	add_child(dark)
 	dark.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	container=PanelContainer.new()
@@ -151,29 +188,18 @@ func open(key,value=null):
 	var top=harbor_line(col,8)
 	title=txt("",27,table.GOLD,top)
 	title.size_flags_horizontal=SIZE_EXPAND_FILL
-	if key in ["store","services"]:
-		var utility=row("设置",open.bind("settings"),false,top)
-		utility.size_flags_horizontal=SIZE_SHRINK_END
-		utility.custom_minimum_size=Vector2(109,75)
-		utility.autowrap_mode=TextServer.AUTOWRAP_OFF
-		utility.icon=harbor_icon_texture("helm",table.GOLD)
-		utility.add_theme_constant_override("icon_max_width",24)
 	sub=txt("",18,table.LIGHT,col)
-	if key in ["store","services"]:
-		harbor_tabs(col,key)
 	scroll=ScrollContainer.new()
+	quiet_scroll()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	if key in HARBOR_SCROLL:scroll.scroll_deadzone=12
 	scroll.size_flags_vertical=SIZE_EXPAND_FILL
 	col.add_child(scroll)
 	list=VBoxContainer.new()
 	list.add_theme_constant_override("separation",9)
 	list.size_flags_horizontal=SIZE_EXPAND_FILL
+	if key in HARBOR_SCROLL:list.mouse_filter=MOUSE_FILTER_PASS
 	scroll.add_child(list)
-	if key in ["store","services"] and (g.items or not g.eventDone or (table.rules.dev() and not state.practice)):
-		var utilities=harbor_line(col,8)
-		if g.items:harbor_action("船具管理",open.bind("tools"),utilities)
-		if not g.eventDone:harbor_action("港口奇遇",open.bind("event"),utilities)
-		if table.rules.dev() and not state.practice:harbor_action("试装",open.bind("lab"),utilities)
 	footer=HBoxContainer.new()
 	footer.add_theme_constant_override("separation",9)
 	col.add_child(footer)
@@ -181,8 +207,8 @@ func open(key,value=null):
 	back_arg=null
 	match key:
 		"end":settle()
-		"store":supplies()
 		"inspect_stock":inspect_stock()
+		"crate":crate_panel()
 		"settings":settings()
 		"dev_home":
 			frame("开发工具","开发者版   ·   与正式版存档独立")
@@ -193,19 +219,20 @@ func open(key,value=null):
 		"fleet","confirm":voyage()
 		"hands","journal","deck","map","breakdown","review","tide","scroll","credits":guide()
 		"gear","tools","atlas":equipment()
-		"buy","services","supplies","yard","alter","repair","yard_confirm","exchange","event","routes":harbor()
-	if key in ["store","services"]:harbor_depart()
-	if key not in ["end","store","services"]:
-		if key in ["buy","inspect_stock","yard","alter","repair","yard_confirm","exchange","event","routes"]:
-			harbor_action("返回",back,footer)
+		"buy","yard","alter","repair","yard_confirm","exchange","event":harbor()
+	if key in HARBOR_SCROLL:harbor_drag_buttons(list)
+	if key not in ["end","store","services","inspect_stock"]:
+		if key in ["buy","crate","yard","alter","repair","yard_confirm","exchange","event","routes"]:
+			var go_back=harbor_action("返回",back,footer)
+			go_back.face_width=188
 		else:
 			row("返回牌桌" if back_key=="" else "返回",back,false,footer)
-	if key not in ["settings","confirm","fleet","store","services","inspect_stock"]:
+	if key not in ["settings","confirm","fleet","store","services","crate","inspect_stock"]:
 		if key in ["store","buy","services","supplies","yard","alter","repair","yard_confirm","exchange","event","routes"]:
 			var utility=harbor_action("设置",open.bind("settings"),footer)
 			utility.size_flags_horizontal=SIZE_SHRINK_END
 			utility.custom_minimum_size.x=90
-			utility.add_theme_font_size_override("font_size",19)
+			utility.font_size=19
 		else:
 			row("航行设置",open.bind("settings"),false,footer)
 	if key=="settings" and state.practice:
@@ -438,7 +465,7 @@ func equipment():
 func gear_row(k,s,cb=Callable()):
 	var b=row(s,cb)
 	b.icon=table.svg("item"+k,table.engravings.gears[k])
-	b.add_theme_constant_override("icon_max_width",44)
+	b.add_theme_constant_override("icon_max_width",38)
 	b.add_theme_constant_override("h_separation",12)
 	return b
 
@@ -491,6 +518,17 @@ func settle():
 	go("航海战绩","journal")
 
 # Harbor components share the game's engraved icon language and text hierarchy.
+# Buttons keep normal mouse/keyboard actions. Passing native touch-mouse events
+# to ScrollContainer lets its scroll-begin notification cancel a pending tap.
+func harbor_drag_buttons(node):
+	for child in node.get_children():
+		if child is BaseButton:
+			child.mouse_filter=MOUSE_FILTER_PASS
+			child.action_mode=BaseButton.ACTION_MODE_BUTTON_RELEASE
+		elif child is Container and child.mouse_filter==MOUSE_FILTER_STOP:
+			child.mouse_filter=MOUSE_FILTER_PASS
+		harbor_drag_buttons(child)
+
 func harbor_icon_texture(key,ink=Color.WHITE):
 	var color=ink.to_html(false)
 	var svg='<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 24 24"><path fill="none" stroke="#'+color+'" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" d="'+table.engravings.paths[key]+'"/></svg>'
@@ -531,148 +569,231 @@ func harbor_panel(target, fill, edge, rail=0, pad=12):
 	target.add_child(panel)
 	return panel
 
-func harbor_action(label_text,cb,target,verb="utility"):
-	var b=row(label_text,cb,false,target)
-	var fill=Color("123349")
-	var edge=Color("526b7a")
-	var ink=table.CREAM
-	var radius=8
-	match verb:
-		"buy":
-			fill=Color("eac381"); edge=Color("ffdfa3"); ink=Color("352519"); radius=23
-		"upgrade":
-			fill=Color("224943"); edge=Color("7fd2ba"); ink=Color("dbfff3"); radius=5
-		"sail":
-			fill=Color("e5be79"); edge=Color("ffe2a6"); ink=Color("342216"); radius=11
-	var normal=style(fill,edge,4)
-	normal.set_corner_radius_all(radius)
-	var hover=normal.duplicate()
-	hover.bg_color=fill.lightened(.10)
-	var press=normal.duplicate()
-	press.bg_color=fill.darkened(.14)
-	var disabled=normal.duplicate()
-	disabled.bg_color=Color("122638")
-	disabled.border_color=Color("466174")
-	var focus=style(Color.TRANSPARENT,Color("fff2c1"),4)
-	focus.set_border_width_all(2)
-	focus.set_corner_radius_all(radius)
-	for pair in [["normal",normal],["hover",hover],["pressed",press],["disabled",disabled],["focus",focus]]:
-		b.add_theme_stylebox_override(pair[0],pair[1])
-	for key in ["font_color","font_hover_color","font_focus_color","font_pressed_color"]:
-		b.add_theme_color_override(key,ink)
-	b.add_theme_color_override("font_disabled_color",Color("afc4cf"))
-	b.custom_minimum_size=Vector2(0,75) # 44 CSS px even at the short 320×568 reference.
-	b.add_theme_font_size_override("font_size",22)
+const Keycap=preload("res://keycap.gd")
+const Dawn=preload("res://assets/quay.svg")
+const IVORY=Color("fff1d4")
+const BRASS=Color("f4cb83")
+const PALE=Color("b7cbd0")
+const LINE=Color("315060")
+
+func harbor_action(label_text,cb,target,verb="plain",glyph=""):
+	var b=Keycap.new()
+	b.table=table
+	b.role=verb
+	b.caption=label_text
+	b.glyph=glyph
+	b.accessibility_name=label_text
+	b.custom_minimum_size=Vector2(75,75)
+	b.size_flags_horizontal=SIZE_EXPAND_FILL
+	b.size_flags_vertical=SIZE_SHRINK_CENTER
+	b.focus_mode=FOCUS_ALL
+	if cb.is_valid():b.pressed.connect(cb)
+	else:
+		b.disabled=true
+		b.focus_mode=FOCUS_NONE
+	if verb=="sail":
+		b.face_height=54
+		b.font_size=23
+	if verb=="link":b.font_size=19
+	target.add_child(b)
 	return b
 
-func harbor_tabs(target,key):
-	var tabs=harbor_line(target,8)
-	for item in [["store","货架","anchor"],["services","船坞","knot"]]:
-		var chosen=key==item[0]
-		var tab=harbor_action(item[1],open.bind(item[0]),tabs)
-		tab.icon=harbor_icon_texture(item[2],table.GOLD if chosen else table.LIGHT)
-		tab.add_theme_constant_override("icon_max_width",30)
-		tab.add_theme_constant_override("h_separation",9)
-		tab.button_pressed=chosen
-		tab.accessibility_name=item[1]+("，当前" if chosen else "")
-		if chosen:
-			var selected=style(Color("244158"),table.GOLD,4)
-			selected.border_width_bottom=3
-			tab.add_theme_stylebox_override("normal",selected)
-			tab.add_theme_stylebox_override("hover",selected)
-			tab.add_theme_stylebox_override("pressed",selected)
+func strip(parent,h,colour):
+	var bar=ColorRect.new()
+	bar.color=colour
+	bar.mouse_filter=MOUSE_FILTER_IGNORE
+	bar.custom_minimum_size.y=h
+	parent.add_child(bar)
+	return bar
 
-func harbor_depart():
-	var depart=harbor_action("离港 · 选择航线",open.bind("routes"),footer,"sail")
-	depart.icon=harbor_icon_texture("compass",Color("36271a"))
-	depart.add_theme_constant_override("icon_max_width",32)
+func margin(target,l,r,t=0,b=0):
+	var pad=MarginContainer.new()
+	pad.mouse_filter=MOUSE_FILTER_IGNORE
+	for pair in [["left",l],["right",r],["top",t],["bottom",b]]:
+		pad.add_theme_constant_override("margin_"+pair[0],pair[1])
+	target.add_child(pad)
+	return pad
+
+func fixed_label(parent,s,sz,ink):
+	var l=txt(s,sz,ink,parent)
+	l.autowrap_mode=TextServer.AUTOWRAP_OFF
+	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	return l
+
+func quiet_scroll():
+	scroll.follow_focus=true
+	var bar=scroll.get_v_scroll_bar()
+	for s in ["scroll","scroll_focus"]:
+		bar.add_theme_stylebox_override(s,style(Color.TRANSPARENT,Color.TRANSPARENT,2))
+	for s in ["grabber","grabber_highlight","grabber_pressed"]:
+		var thumb=style(Color("51717d"),Color.TRANSPARENT,0)
+		thumb.set_border_width_all(0)
+		thumb.set_corner_radius_all(1)
+		thumb.set_content_margin_all(1.5)
+		bar.add_theme_stylebox_override(s,thumb)
+
+func flat_port():
+	var skin=StyleBoxFlat.new()
+	skin.bg_color=Color("0a1f2d")
+	return skin
+
+func port_page(key):
+	var route=key=="routes"
+	back_key=harbor_tab
+	back_arg=null
+	container=PanelContainer.new()
+	container.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	container.add_theme_stylebox_override("panel",flat_port())
+	add_child(container)
+	var stack=harbor_stack(container,0)
+	var scene=TextureRect.new()
+	scene.texture=Dawn
+	scene.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	scene.custom_minimum_size.y=158
+	scene.mouse_filter=MOUSE_FILTER_IGNORE
+	stack.add_child(scene)
+	var left=harbor_stack(scene,3)
+	left.position=Vector2(26,17)
+	left.size=Vector2(274,126)
+	var place=harbor_line(left,9)
+	harbor_icon("compass",place,21,BRASS)
+	fixed_label(place,state.port+"   ·   第 %d 海域"%(int(g.leg)/3+1),17,BRASS)
+	title=fixed_label(left,"",37,IVORY)
+	title.add_theme_color_override("font_shadow_color",Color("030e1c"))
+	title.add_theme_constant_override("shadow_offset_y",2)
+	var purse=harbor_line(left,9)
+	var coin=harbor_icon("star",purse,24,BRASS)
+	coin.texture=table.key_icon("coin")
+	sub=fixed_label(purse,"",19,PALE)
+	var settings_key=harbor_action("",open.bind("settings"),scene,"helm","helm")
+	settings_key.position=Vector2(461,0)
+	settings_key.accessibility_name="设置"
+	strip(stack,1,Color("95784f"))
+	if not route:
+		var tabs=harbor_line(stack,0)
+		for item in [["store","货架","anchor"],["services","船坞","knot"],["tools","船具管理","deck"]]:
+			var t=harbor_action(item[1],open.bind(item[0]),tabs,"tab",item[2])
+			t.current_tab=key==item[0]
+			t.accessibility_name+=("，当前" if t.current_tab else "")
+		strip(stack,1,LINE)
+	scroll=ScrollContainer.new()
+	scroll.size_flags_vertical=SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone=12
+	stack.add_child(scroll)
+	quiet_scroll()
+	var inset=margin(scroll,24,22,0,14)
+	inset.size_flags_horizontal=SIZE_EXPAND_FILL
+	list=harbor_stack(inset,0)
+	list.mouse_filter=MOUSE_FILTER_PASS
+	if key=="store":supplies()
+	else:harbor()
+	title.text="选择航线" if route else "港口商店"
+	hint="%d 金币    ·    船具 %d / %d"%[g.coins,g.items.size(),state.slots]
+	sub.text=hint
+	harbor_drag_buttons(list)
+	strip(stack,1,Color("806c51"))
+	footer=harbor_line(margin(stack,24,24,9,11),12)
+	footer.alignment=BoxContainer.ALIGNMENT_CENTER
+	if route:
+		var back_btn=harbor_action("返回港口",back,footer,"plain","anchor")
+		back_btn.custom_minimum_size.x=204
+		back_btn.size_flags_horizontal=SIZE_SHRINK_CENTER
+	else:
+		if not g.eventDone:harbor_action("港口奇遇",open.bind("event"),footer,"link","star")
+		if table.rules.dev() and not state.practice:harbor_action("试装",open.bind("lab"),footer,"link")
+		var depart=harbor_action("离港选航线",open.bind("routes"),footer,"sail","sail")
+		depart.size_flags_horizontal=SIZE_SHRINK_CENTER
+		depart.custom_minimum_size.x=235
 
 func harbor_section(name,detail=""):
-	var band=harbor_line(list)
-	var label=txt(name,23,table.GOLD,band)
-	label.size_flags_horizontal=SIZE_EXPAND_FILL
-	if detail:txt(detail,17,table.LIGHT,band).autowrap_mode=TextServer.AUTOWRAP_OFF
+	var band=harbor_line(list,11)
+	band.custom_minimum_size.y=58
+	fixed_label(band,name,20,BRASS)
+	var rule=strip(band,1,LINE)
+	rule.size_flags_horizontal=SIZE_EXPAND_FILL
+	rule.size_flags_vertical=SIZE_SHRINK_CENTER
+	if detail:fixed_label(band,detail,17,PALE)
+	return band
 
-func product_card(name,detail,badge,key,fee,action,cb,tint,relic=false,marks=0,rim="",kind=""):
-	var card=harbor_panel(list,Color("102a40"),tint.darkened(.47),4,9)
-	var layout=harbor_line(card,9)
+func price_button(parent,cb,action,fee,thing,verb="buy"):
+	var blocked=not cb.is_valid()
+	var text=action if not blocked else "差 %d"%maxi(0,fee-g.coins)
+	if action=="换装比较 ›":text="换装"
+	var btn=harbor_action(text,cb,parent,verb,"coin")
+	btn.amount=str(int(fee))
+	btn.font_size=18
+	btn.size_flags_horizontal=SIZE_SHRINK_END
+	btn.custom_minimum_size.x=122 if fee<10 and text.length()<=3 else 144
+	btn.face_height=46
+	btn.accessibility_name="%s，%s，%d 金币"%[thing,action,fee]
+	return btn
+
+func product_card(name,detail,badge,key,fee,action,cb,tint,relic=false,rim="",kind=""):
+	var layout=harbor_line(list,12)
+	layout.custom_minimum_size.y=109
 	var inspect=Button.new()
-	inspect.accessibility_name="查看 "+name
-	inspect.custom_minimum_size.y=94
+	inspect.accessibility_name="查看 "+name+"，"+detail
+	inspect.custom_minimum_size.y=96
 	inspect.size_flags_horizontal=SIZE_EXPAND_FILL
+	inspect.mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	inspect.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	inspect.add_theme_stylebox_override("hover",style(Color("183c53"),Color("427089"),0))
-	inspect.add_theme_stylebox_override("pressed",style(Color("081e31"),tint,0))
+	inspect.add_theme_stylebox_override("hover",style(Color("132e3e"),Color.TRANSPARENT,0))
+	inspect.add_theme_stylebox_override("pressed",style(Color("081923"),Color.TRANSPARENT,0))
+	inspect.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,BRASS,0))
 	inspect.pressed.connect(open.bind("inspect_stock",[name,detail,badge,key,fee,action,cb,tint,relic,kind]))
 	layout.add_child(inspect)
-	var info=harbor_line(inspect,9)
+	var info=harbor_line(inspect,16)
 	info.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	if rim.is_empty():rim="0a1f33"
-	var medallion=harbor_panel(info,Color(rim),tint.darkened(.48),0,4)
-	medallion.size_flags_vertical=SIZE_SHRINK_CENTER
-	harbor_icon(key,medallion,67,tint if not relic else Color.WHITE,relic)
-	var about=harbor_stack(info,1)
+	info.offset_left=3
+	harbor_icon(key,info,62,tint if not relic else Color.WHITE,relic)
+	var about=harbor_stack(info,3)
 	about.size_flags_vertical=SIZE_SHRINK_CENTER
+	var grade=harbor_line(about,12)
+	fixed_label(grade,name,23,IVORY)
 	if badge:
-		var grade=harbor_line(about,4)
-		for i in marks:harbor_icon("star",grade,12,tint)
-		var tier=txt(badge,16,tint,grade)
-		tier.autowrap_mode=TextServer.AUTOWRAP_OFF
-		tier.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		tier.size_flags_horizontal=SIZE_EXPAND_FILL
-	var product_name=txt(name,23,table.CREAM,about)
-	product_name.autowrap_mode=TextServer.AUTOWRAP_OFF
-	product_name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	var abstract=txt(detail,16,table.LIGHT,about)
-	abstract.autowrap_mode=TextServer.AUTOWRAP_OFF
-	abstract.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	var buy=harbor_action("",cb,layout,"buy")
-	buy.size_flags_horizontal=SIZE_SHRINK_END
-	buy.size_flags_vertical=SIZE_SHRINK_CENTER
-	buy.custom_minimum_size.x=125
-	buy.accessibility_name="%s：%s，%d 金币"%[name,action,fee]
-	var words=harbor_stack(buy,1)
-	words.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	words.offset_top=10
-	var ink=Color("352519") if cb.is_valid() else Color("afc4cf")
-	var price=txt("%d 金币"%fee,21,ink,words)
-	price.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var label=txt(action,17,ink,words)
-	label.autowrap_mode=TextServer.AUTOWRAP_OFF
-	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-
-func stock_price(target,fee):
-	var price=harbor_panel(target,Color("172c39"),Color("806b45"),0,5)
-	price.custom_minimum_size.x=134
-	var coin=harbor_line(price,5)
-	harbor_icon("star",coin,22,table.GOLD)
-	var amount=txt(" %d 金币"%fee,20,table.GOLD,coin)
-	amount.autowrap_mode=TextServer.AUTOWRAP_OFF
-	amount.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		var tier=fixed_label(grade,badge,16,tint.lightened(.14))
+		tier.size_flags_vertical=SIZE_SHRINK_CENTER
+	var summary=detail
+	if table.small.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x>258:
+		var mark=detail.find("，")
+		if mark>0 and table.small.get_string_size(detail.left(mark),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x<=258 and table.small.get_string_size(detail.substr(mark+1),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x<=258:
+			summary=detail.left(mark)+"\n"+detail.substr(mark+1)
+		elif detail.length()>27:
+			summary=detail.left(24)+"…"
+	var abstract=txt(summary,18,PALE,about)
+	abstract.max_lines_visible=2
+	abstract.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	abstract.clip_text=false
+	abstract.add_theme_constant_override("line_spacing",-1)
+	price_button(layout,cb,action,fee,name)
+	strip(list,1,Color("243f4d"))
 
 func inspect_stock():
-	container.position.y=150
-	container.size.y=575
+	container.position=Vector2(47,258)
+	container.size=Vector2(446,444)
 	back_key="store"
-	frame(arg[0],"%s  ·  %d 金币  ·  余额 %d 金币"%[arg[2],arg[4],g.coins])
-	var art=harbor_icon(arg[3],list,124,Color.WHITE if arg[8] else arg[7],arg[8])
+	var balance=g.coins-arg[4]
+	var after="购买后剩 %d 金币"%balance if balance>=0 else "还差 %d 金币"%(-balance)
+	if arg[5].begins_with("换装"):after="船具已满，先比较换装"
+	frame(arg[0],arg[2]+"    ·    "+str(int(arg[4]))+" 金币")
+	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	sub.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var art=harbor_icon(arg[3],list,96,Color.WHITE if arg[8] else arg[7],arg[8])
 	art.size_flags_horizontal=SIZE_SHRINK_CENTER
-	heading("道具效果")
-	txt(arg[1],22,table.CREAM)
-	if arg[9]:txt(arg[9],18,table.LIGHT)
-	var checkout=harbor_line(list,9)
-	stock_price(checkout,arg[4])
-	var buy=harbor_action(arg[5],arg[6],checkout,"buy")
-	buy.accessibility_name="%s：%s，%d 金币"%[arg[0],arg[5],arg[4]]
+	txt(arg[1],21,IVORY).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	if arg[9]:txt(arg[9],18,PALE).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	strip(list,1,LINE)
+	txt("余额 %d    ·    "%g.coins+after,18,BRASS).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	harbor_action("返回",back,footer,"link")
+	var buy=harbor_action(arg[5].trim_suffix(" ›"),arg[6],footer,"sail")
+	buy.accessibility_name="%s，%s，%d 金币"%[arg[0],arg[5],arg[4]]
 
-func gear_product(k,price,action,cb,gift=false):
+func gear_product(k,price,action,cb):
 	var tier=int(m.quality[k])
-	var tints=[Color("a9c5d1"),Color("87caff"),Color("c7b0f0"),Color("ffcc85")]
+	var tints=[Color("b4c5cb"),Color("81c8e7"),Color("cbadef"),Color("d8bb8d")]
 	var r=m.relics[k]
-	var badge=m.qualities[tier][0]
-	if gift:badge="远洋箱 · "+badge
-	product_card(r[0],r[2],badge,k,price,action,cb,tints[tier],true,tier+1,"392c20" if gift else "",
-		"这是远洋箱中的一件。每港可选一件。" if gift else "")
+	product_card(r[0],r[2],m.qualities[tier][0],k,price,action,cb,tints[tier],true)
 
 func stock_rows(kind,dest):
 	for idx in state.shop.stockGroups[kind]:
@@ -690,27 +811,56 @@ func stock_rows(kind,dest):
 			product_card(f[0],f[1],"牌面镀层","deck",int(item.price),"选牌" if g.coins>=item.price else "金币不足",open.bind("buy",i) if g.coins>=item.price else Callable(),Color("a9c5f0"))
 
 func upgrade_card(name,detail,key,fee,cb,blocked="金币不足",values=[]):
-	var panel=harbor_panel(list,Color("122e34"),Color("456d65"),4,10)
-	var stack=harbor_stack(panel,9)
-	var lead=harbor_line(stack)
-	harbor_icon(key,lead,48,Color("9ce0cb"))
-	var head=harbor_stack(lead,1)
-	txt(name,24,table.CREAM,head)
-	if detail:txt(detail,18,table.LIGHT,head)
-	if not values.is_empty():
-		var progress=harbor_line(stack,7)
+	var row=harbor_line(list,14)
+	row.custom_minimum_size.y=108
+	harbor_icon(key,row,43,Color("94d5c3"))
+	var stack=harbor_stack(row,5)
+	stack.size_flags_vertical=SIZE_SHRINK_CENTER
+	var line=harbor_line(stack,12)
+	fixed_label(line,name,22,IVORY)
+	if values:
+		fixed_label(line,detail.replace("牌型  ·  ",""),17,PALE)
+		var progress=harbor_line(stack,14)
 		for i in 2:
-			if i:harbor_icon("arrow",progress,25,table.MINT)
-			var well=harbor_panel(progress,Color("0a2631") if not i else Color("224841"),Color("315963") if not i else Color("66aa98"),0,7)
-			well.size_flags_horizontal=SIZE_EXPAND_FILL
-			var labels=harbor_stack(well,1)
-			txt("当前" if not i else "升级后",16,table.LIGHT if not i else table.MINT,labels).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			var score=txt("%d×%d"%[values[i][0],values[i][1]],25,table.CREAM,labels)
-			score.add_theme_font_override("font",table.NUM)
-			score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var label_text=("升级  ·  %d 金币"%fee) if cb.is_valid() else blocked
-	var upgrade=harbor_action(label_text,cb,stack,"upgrade")
-	upgrade.accessibility_name=name+"："+label_text
+			if i:harbor_icon("arrow",progress,23,Color("7c9f9f"))
+			var points=fixed_label(progress,"%d×%d"%[values[i][0],values[i][1]],23,Color("a9c3ca") if not i else Color("91ebce"))
+			points.add_theme_font_override("font",table.NUM)
+	elif detail:
+		txt(detail,18,PALE,stack)
+	price_button(row,cb,"升级",fee,name,"upgrade")
+	strip(list,1,Color("274452"))
+
+func route_option(index:int,name:String,detail:String,icon:String,tone:Color):
+	var option=Button.new()
+	option.custom_minimum_size.y=147
+	option.mouse_default_cursor_shape=CURSOR_POINTING_HAND
+	option.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	option.add_theme_stylebox_override("hover",style(Color("122f40"),Color.TRANSPARENT,0))
+	option.add_theme_stylebox_override("pressed",style(Color("163947"),Color.TRANSPARENT,0))
+	option.add_theme_stylebox_override("focus",style(Color.TRANSPARENT,BRASS,0))
+	var goal=state.shop.routes[index]
+	option.accessibility_name=name+"，"+detail+"，目标 "+goal
+	option.pressed.connect(table.command.bind("next",[["safe","risk","skip"][index]]))
+	list.add_child(option)
+	var content=harbor_line(option,16)
+	content.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	content.offset_left=13
+	content.offset_right=-12
+	harbor_icon(icon,content,42,tone)
+	var about=harbor_stack(content,6)
+	about.size_flags_vertical=SIZE_SHRINK_CENTER
+	fixed_label(about,name,24,tone)
+	txt(detail,18,PALE,about)
+	var score=harbor_stack(content,1)
+	score.size_flags_horizontal=SIZE_SHRINK_END
+	score.size_flags_vertical=SIZE_SHRINK_CENTER
+	score.custom_minimum_size.x=103
+	fixed_label(score,"目标",16,PALE).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	var n=txt(goal,27,IVORY,score)
+	n.add_theme_font_override("font",table.NUM)
+	n.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	harbor_icon("arrow",content,24,tone)
+	strip(list,1,LINE)
 
 func lesson_row(i,fee,op,args,dest):
 	var base=state.bases[i]
@@ -718,9 +868,9 @@ func lesson_row(i,fee,op,args,dest):
 		table.command.bind(op,args,dest) if g.coins>=fee else Callable(),"金币不足",base)
 
 func harbor_category(name,description,key,relic=false):
-	var banner=harbor_panel(list,Color("283440") if relic else Color("203932"),Color("94724b") if relic else Color("558f80"),3,8)
+	var banner=margin(list,0,0,20,12)
 	var line=harbor_line(banner,9)
-	harbor_icon(key,line,44,table.GOLD if relic else table.MINT,relic)
+	harbor_icon(key,line,35,table.GOLD if relic else Color("9cc3b6"),relic)
 	var title_label=txt(name,23,table.GOLD if relic else table.MINT,line)
 	title_label.size_flags_horizontal=SIZE_EXPAND_FILL
 	title_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -731,27 +881,90 @@ func harbor_category(name,description,key,relic=false):
 func supplies():
 	var shop=state.shop
 	frame("港口商店",state.port+"   ·   %d 金币   ·   船具 %d / %d"%[g.coins,g.items.size(),state.slots])
-	harbor_section("船具货架","%d 件在售"%shop.stockGroups.relic.size())
+	var shelf=harbor_section("船具  ·  %d 件在售"%shop.stockGroups.relic.size())
+	var reroll=harbor_action("刷新  %d 金币"%shop.refresh,table.command.bind("reroll",[],"supplies") if g.coins>=shop.refresh else Callable(),shelf,"link","refresh")
+	reroll.size_flags_horizontal=SIZE_SHRINK_END
+	reroll.custom_minimum_size.x=141
+	reroll.font_size=17
 	stock_rows("relic","supplies")
 	if shop.stockGroups.relic.is_empty():txt("船具暂时售罄，可刷新货架。")
-	harbor_action("刷新货架  ·  %d 金币"%shop.refresh,table.command.bind("reroll",[],"supplies") if g.coins>=shop.refresh else Callable(),list)
 	if g.ship==2 and int(g.leg)%3==2 and not g.bonus:act("领取海盗补给","supply",["bonus",0],"supplies")
+	harbor_category("远洋箱","三选一", "chest",true)
 	if not g.crate:
-		harbor_category("远洋箱","任选一件","chest",true)
-		for i in shop.gifts.size():
-			var k=shop.gifts[i]
-			var full=g.items.size()>=int(state.slots)
-			var cb=table.command.bind("supply",["cache",i],"supplies") if g.coins>=6 and not full else Callable()
-			gear_product(k,6,"选购" if cb.is_valid() else ("船具槽已满" if full else "金币不足"),cb,true)
-	else:txt("远洋箱已选购。")
+		var sealed=harbor_action("查看远洋箱  ·  打开不花金币",open.bind("crate"),list)
+		sealed.art=table.svg("itemchest",table.engravings.gears.chest)
+		sealed.font_size=18
+	else:txt("本港已选购远洋箱。")
 	if not shop.stockGroups.foil.is_empty():
 		harbor_section("牌面镀层")
 		stock_rows("foil","supplies")
 	if not g.scrollBought:
 		harbor_category("航令","任选一份","note")
 		for i in m.scrolls.size():
-			product_card(m.scrolls[i][0],m.scrolls[i][1],"航令","note",3,"购买" if g.coins>=3 else "金币不足",table.command.bind("supply",["scroll",i],"supplies") if g.coins>=3 else Callable(),Color("99d4ba"),false,0,"254035","每港可购买一份航令。")
+			product_card(m.scrolls[i][0],m.scrolls[i][1],"航令","note",3,"购买" if g.coins>=3 else "金币不足",table.command.bind("supply",["scroll",i],"supplies") if g.coins>=3 else Callable(),Color("99d4ba"),false,"254035","每港可购买一份航令。")
 	else:txt("本港已购买航令。")
+
+func reset_crate_ui():
+	crate_key=""
+	crate_revealed=0
+	shelf_offset=0
+
+func crate_signature():
+	return "%s:%d:%s"%[g.seed,g.leg,",".join(state.shop.gifts)]
+
+func reveal_crate(n):
+	if current!="crate" or g.status!="store" or g.crate:return
+	crate_revealed=mini(crate_revealed+n,state.shop.gifts.size())
+	open("crate")
+
+func claim_crate(index):
+	if current!="crate" or g.status!="store" or g.crate:return
+	if crate_key!=crate_signature() or crate_revealed!=state.shop.gifts.size():return
+	if g.coins<6 or g.items.size()>=int(state.slots):return
+	table.command("supply",["cache",index],"store")
+
+func crate_panel():
+	back_key="store"
+	frame("远洋箱","查看免费   ·   任选一件 6 金币   ·   余额 %d 金币"%g.coins)
+	if g.status!="store" or g.crate:
+		txt("本港已选购远洋箱。")
+		return
+	var key=crate_signature()
+	if key!=crate_key:
+		crate_key=key
+		crate_revealed=0
+	var gifts=state.shop.gifts
+	var complete=crate_revealed==gifts.size()
+	var full=g.items.size()>=int(state.slots)
+	harbor_section("箱中船具","已揭晓 %d / %d"%[crate_revealed,gifts.size()])
+	if complete and full:txt("船具已满，回港整理后可购买。")
+	for i in gifts.size():
+		if i<crate_revealed:
+			var k=gifts[i]
+			var panel=harbor_panel(list,Color("302d2b"),Color("94724b"),3,9)
+			var line=harbor_line(panel)
+			harbor_icon(k,line,52,Color("d5dce2"),true)
+			var info=harbor_stack(line,2)
+			txt(m.relics[k][0],22,table.CREAM,info)
+			txt(m.qualities[int(m.quality[k])][0]+"  ·  "+m.relics[k][2],17,table.LIGHT,info)
+			if complete:
+				var eligible=not full and g.coins>=6
+				var action_text="选购 6 金币" if eligible else ("船具已满" if full else "金币不足")
+				var claim=harbor_action(action_text,claim_crate.bind(i) if eligible else Callable(),line,"buy")
+				claim.custom_minimum_size.x=133
+				claim.size_flags_horizontal=SIZE_SHRINK_END
+				claim.font_size=17
+		else:
+			var masked=harbor_panel(list,Color("122737"),Color("536f7d"),3,11)
+			var line=harbor_line(masked,12)
+			harbor_icon("compass",line,45,Color("8197a0"))
+			var text=txt("船具 %d  ·  未揭晓"%(i+1),21,table.LIGHT,line)
+			text.size_flags_horizontal=SIZE_EXPAND_FILL
+			text.autowrap_mode=TextServer.AUTOWRAP_OFF
+			text.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	if not complete:
+		harbor_action("揭晓下一件",reveal_crate.bind(1),list)
+		harbor_action("全部揭晓",reveal_crate.bind(gifts.size()),list)
 
 func equipment_lab():
 	frame("全船具试装","开发者版   ·   独立存档")
@@ -815,15 +1028,16 @@ func harbor():
 				if not c.foil:act(card_name(c),"buy",[arg,c.id],"supplies")
 		"supplies":supplies()
 		"routes":
-			frame("选择航线")
 			if not shop.nextStorm.is_empty():
-				heading("前方风暴   ·   "+shop.nextStorm[1])
-				txt("避风港已免疫" if "harbor" in g.items else shop.nextStorm[2])
-			act("安全航线   ·   正常奖励   ·   目标 "+shop.routes[0],"next",["safe"],"",true)
-			act("险道   ·   目标 +40%，过关多赚 7 金币\n目标 "+shop.routes[1],"next",["risk"])
+				var warning=harbor_stack(margin(list,10,10,32,28),6)
+				fixed_label(warning,"前方风暴   ·   "+shop.nextStorm[1],23,BRASS)
+				txt("避风港已免疫" if "harbor" in g.items else shop.nextStorm[2],19,PALE,warning)
+			strip(list,1,LINE)
+			route_option(0,"安全航线","正常奖励","sail",Color("91decc"))
+			route_option(1,"险道","目标 +40%，过关多赚 7 金币","wave",Color("ffba94"))
 			if int(g.leg)%3==0:
 				var extra="，信鸽加送航令与升级" if 4 in g.licenses else ""
-				act("捷径   ·   跳至风暴，获得 4 金币与 4 潮能"+extra+"\n目标 "+shop.routes[2],"next",["skip"])
+				route_option(2,"捷径","直达风暴，+4 金币、+4 潮能"+extra,"compass",BRASS)
 		"exchange":
 			back_key="supplies"
 			var offer=g.stock[arg]
@@ -843,18 +1057,24 @@ func harbor():
 					table.command.bind("exchange",[arg,i,offer.k,option.old],"supplies") if option.ok else Callable())
 		"services":
 			frame("港口商店",state.port+"   ·   %d 金币   ·   船具 %d / %d"%[g.coins,g.items.size(),state.slots])
-			harbor_section("扑克牌与牌型")
-			var yard=harbor_action("船坞改造  ·  余 %d 次"%maxi(0,int(shop.repairs-g.repairs)),open.bind("yard"),list,"upgrade")
-			yard.icon=harbor_icon_texture("knot",Color.WHITE)
-			yard.add_theme_constant_override("icon_max_width",30)
+			var workshop=harbor_line(list,6)
+			workshop.custom_minimum_size.y=111
+			var info=harbor_stack(workshop,3)
+			info.size_flags_vertical=SIZE_SHRINK_CENTER
+			fixed_label(info,"船坞改造",23,IVORY)
+			fixed_label(info,"本港还可改造 %d 次"%maxi(0,int(shop.repairs-g.repairs)),18,PALE)
+			var yard=harbor_action("改牌",open.bind("yard"),workshop,"upgrade","knot")
+			yard.custom_minimum_size.x=122
+			yard.size_flags_horizontal=SIZE_SHRINK_END
+			yard.font_size=19
 			if not shop.stockGroups.lesson.is_empty():
-				heading("货架上的牌型升级")
+				harbor_section("牌型升级","当前   ›   升级后")
 				stock_rows("lesson","services")
 			if not g.pack:
-				heading("自选课程   ·   每港一次")
+				harbor_section("自选课程","每港一次")
 				for i in m.hands.size():lesson_row(i,4,"supply",["lesson",i],"services")
 			else:txt("本港已研习自选课程。")
-			heading("船体与航行许可")
+			harbor_section("船体与航行许可")
 			if g.rig<m.rigging.size() and g.leg>=2:
 				var r=m.rigging[int(g.rig)]
 				upgrade_card(r[0],r[2],"sail",int(r[1]),table.command.bind("refitShip",[],"services") if g.coins>=r[1] else Callable())

@@ -1,5 +1,5 @@
 'use strict';
-const F=require('../dist/fleet');
+const F=require('../rules/fleet');
 function combinations(a,k){
   if(k===0)return [[]];
   if(k>a.length)return [];

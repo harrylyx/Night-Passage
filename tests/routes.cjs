@@ -1,6 +1,6 @@
 'use strict';
 // Play only through the public moves. Compare strategies on the same seed list.
-const fleet=require('../dist/fleet'),assert=require('node:assert/strict');
+const fleet=require('../rules/fleet'),assert=require('node:assert/strict');
 const plans=[
  ['弃牌',0,'drum net pearl chart phantom seal lantern chain compass helm'],
  ['留牌',1,'siren ice pearl lantern chart chain compass helm anchor'],

@@ -2,19 +2,18 @@
 
 ## 无尽海经济与逆风
 
-从项目根目录运行。结果只导出到 `sim/economy/` 下的 CSV。3.2 历史实验从已校验的 `Night-Passage-3.2.zip` 读取原规则。3.3 的牌库实验直接调用 `dist/fleet.js`。
+从项目根目录运行。结果只导出到 `sim/economy/` 下的 CSV。3.2 历史实验从已校验的 `Night-Passage-3.2.zip` 读取原规则。3.3 的牌库实验直接调用 `rules/fleet.js`。
 
 ```sh
 node sim/economy-crosswind.cjs
 node sim/economy-trim.cjs
 node --test tests/crosswind.cjs
-node tests/crosswind-browser.cjs
 ```
 
 - `crosswind.csv` 和 `crosswind-pairs.csv` 比较同花路线通过第 36 段后的同批存档，使用 KEEL0 至 KEEL99。五张需要乘风，表中系数在乘风之后结算。3.3 采用 0.05，实际从进入无尽海起生效。
 - `trim.csv`、`trim-pairs.csv`、`trim-effects.csv` 使用 TRIM0 至 TRIM79。各路线过第 36 段后，先凑齐副桅、远望台和两份航令，再按条件精简至 24 张、逐张淬钢并加赤印。额外消费保留 25 金币，金库路线保留 60。顺子自动策略本来就会删牌，因此只比较同花、普通对子、留牌对子、金库对子。交互差值衡量启用淬钢和赤印后，精简牌库对通过率的影响变化。区间为按种子配对的近似 95% 区间，未校正多重比较。
 
-## 网页引擎与试玩版对照
+## 游戏规则与数值实验对照
 
 [查看报告](design/index.html) · [设计判断与口径](../docs/playtest.md) · [数值设计手册](../docs/numerical-design.md)
 
@@ -24,13 +23,11 @@ node tests/crosswind-browser.cjs
 node sim/design.cjs 1000 WAKE
 node sim/gear-study.cjs 30 RIG
 node sim/design-report.cjs
-node tools/package-lab.cjs
 node --test tests/design.cjs
-node tests/lab-browser.cjs
 node tests/design-browser.cjs
 ```
 
-3.2 正式版直接使用 C 组规则，A 和 B 的重复染色逻辑只存在于实验模块。装备研究和消费分叉按原价 A 组取样。试玩和航程模拟共用 `lab/conditions.js` 与 `dist/fleet.js`。试玩包另带 `lab/log.js`，只记录已执行的操作。打包脚本从 WAKE24 自动航行重建示例，游戏规则改变后要复核示例牌库和余额。主线模拟为三个染色策略各跑三种条件，外加顺子原价。装备试装另用一批种子，取三个阶段的实际离港状态，直接比较下一手。报告在本地嵌入结果，无需启动服务器。
+3.2 正式版直接使用 C 组规则，A 和 B 的重复染色逻辑只存在于实验模块。装备研究和消费分叉按原价 A 组取样。航程模拟使用 `lab/conditions.js` 与 `rules/fleet.js`。
 
 ## 后半程同种子实验
 
@@ -83,7 +80,7 @@ go run . -prefix BAY -n 2500 -combos 0 -out bay
 
 `-prefix` 默认 SEA，对同一组的第 i 局使用前缀加 i，编号从 0 开始。更换前缀可以用另一批航线检验结论。`-workers` 默认最多 8，不影响结果。`-combos 0` 关闭船具抽样。每个对照组的局数由 `-n` 决定。
 
-修改 dist/fleet.js 后，在 sim 中执行 `go generate`、`go test -count=1 ./...`，通过后再重新模拟。生成器同步牌型基础数值、目标、价格、名称和测试打法。新增船具或变更规则逻辑仍需在 Go 实现对应变化。交叉验证会检查游戏文件摘要、160 局逐段状态及 4,000 手包含特殊效果的随机局面。报告下方显示生成时的游戏文件摘要。
+修改 rules/fleet.js 后，在 sim 中执行 `go generate`、`go test -count=1 ./...`，通过后再重新模拟。生成器同步牌型基础数值、目标、价格、名称和测试打法。新增船具或变更规则逻辑仍需在 Go 实现对应变化。交叉验证会检查游戏文件摘要、160 局逐段状态及 4,000 手包含特殊效果的随机局面。报告下方显示生成时的游戏文件摘要。
 
 ## 默认实验
 
