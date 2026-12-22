@@ -5,6 +5,8 @@ uniform float clock;
 uniform float swell;
 uniform float front;
 uniform float gold;
+uniform float impact;
+uniform float strength;
 uniform float quiet = 0.2;
 uniform bool distant;
 
@@ -66,6 +68,16 @@ void fragment() {
 		float bubbles=step(.77,seed)*ridge(length(fract(cell)-.5),.29)*gauss((d+.021)*15.);
 		col+=foam*bubbles*(.43+.65*k);
 		col+=foam*gauss((x-front)*15.)*gauss((d+.026)*17.)*swell*.72;
+		// Two runs of foam break outwards from the point where the factors meet.
+		if (impact>0.) {
+			float travel=.54*(1.-impact*impact);
+			float lead=abs(x-.5)-travel;
+			float height=y-.38+.045*sin(16.*x+t);
+			float rim=gauss(lead*24.)+.38*gauss((lead+.065)*42.);
+			vec3 light=mix(vec3(.34,.87,1.),vec3(1.,.68,.29),gold);
+			col+=strength*impact*light*(.33*gauss(height*4.)*gauss(lead*6.)
+				+rim*(.58*gauss(height*10.)+.8*gauss(d*19.)));
+		}
 		col=mix(col,vec3(.01,.054,.11),smoothstep(.68,.97,y)*.95);
 		col*=.83+.17*gauss((x-.5)*3.);
 		COLOR=vec4(mix(vec3(.021,.069,.106),col,quiet),1.);

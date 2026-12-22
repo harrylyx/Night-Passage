@@ -208,7 +208,7 @@ func open(key,value=null):
 	match key:
 		"end":settle()
 		"inspect_stock":inspect_stock()
-		"crate":crate_panel()
+		"crate":crate_panel(value)
 		"settings":settings()
 		"dev_home":
 			frame("开发工具","开发者版   ·   与正式版存档独立")
@@ -469,6 +469,17 @@ func gear_row(k,s,cb=Callable()):
 	b.add_theme_constant_override("h_separation",12)
 	return b
 
+# Only animate the illustration. Its row, text and controls stay in place.
+func stamp_in(art,delay):
+	if table.prefs.calm:return
+	art.modulate.a=0.
+	var tween=art.create_tween()
+	tween.tween_interval(delay)
+	tween.tween_callback(func():art.pivot_offset=art.size*.5)
+	tween.tween_property(art,"scale",Vector2.ONE,.28).from(Vector2(.46,.46)).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(art,"rotation",0.,.26).from(-.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(art,"modulate:a",1.,.065)
+
 func settle():
 	var win=g.status!="lost"
 	frame(("航段完成" if g.status=="won" else "穿越八海域") if win else "航程结束",state.port+"    ·    第 %d 段"%(g.leg+1))
@@ -483,6 +494,7 @@ func settle():
 	emblem.texture=table.EYE
 	emblem.custom_minimum_size=Vector2(86,86)
 	stage.add_child(emblem)
+	if win and table.banked:stamp_in(emblem,.04)
 	var stats=VBoxContainer.new()
 	stats.size_flags_horizontal=SIZE_EXPAND_FILL
 	stage.add_child(stats)
@@ -503,6 +515,7 @@ func settle():
 				stamp.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 				stamp.custom_minimum_size=Vector2(58,61)
 				gallery.add_child(stamp)
+				if win and table.banked:stamp_in(stamp,.095+.038*stamp.get_index())
 			var names=[]
 			for k in state.last.triggered:names.append(m.relics[k][0])
 			txt("船具    "+"  ·  ".join(names))
@@ -914,8 +927,12 @@ func crate_signature():
 
 func reveal_crate(n):
 	if current!="crate" or g.status!="store" or g.crate:return
+	var first=crate_revealed
 	crate_revealed=mini(crate_revealed+n,state.shop.gifts.size())
-	open("crate")
+	if first==crate_revealed:return
+	open("crate",first)
+	table.fx.play("metalLatch",-15.,1.15)
+	table.fx.play("pluck",-16.,1. if first==0 else 1.5)
 
 func claim_crate(index):
 	if current!="crate" or g.status!="store" or g.crate:return
@@ -923,7 +940,7 @@ func claim_crate(index):
 	if g.coins<6 or g.items.size()>=int(state.slots):return
 	table.command("supply",["cache",index],"store")
 
-func crate_panel():
+func crate_panel(first):
 	back_key="store"
 	frame("远洋箱","查看免费   ·   任选一件 6 金币   ·   余额 %d 金币"%g.coins)
 	if g.status!="store" or g.crate:
@@ -943,7 +960,8 @@ func crate_panel():
 			var k=gifts[i]
 			var panel=harbor_panel(list,Color("302d2b"),Color("94724b"),3,9)
 			var line=harbor_line(panel)
-			harbor_icon(k,line,52,Color("d5dce2"),true)
+			var art=harbor_icon(k,line,52,Color("d5dce2"),true)
+			if first!=null and i>=first:stamp_in(art,.02+.075*(i-first))
 			var info=harbor_stack(line,2)
 			txt(m.relics[k][0],22,table.CREAM,info)
 			txt(m.qualities[int(m.quality[k])][0]+"  ·  "+m.relics[k][2],17,table.LIGHT,info)

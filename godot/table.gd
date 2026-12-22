@@ -1,5 +1,7 @@
 extends "res://paint.gd"
 
+const Impact = preload("res://impact.gd")
+
 var rules = preload("res://rules.gd").new()
 var fx = preload("res://sound.gd").new()
 var pages
@@ -24,7 +26,7 @@ var pulse_time = -9.
 var gear_time = {}
 var burst_time = -9.
 var digits_time = -9.
-var drops = []
+var banked = false
 var step_index = 0
 var next_step = 0.
 var tooltip = ""
@@ -37,18 +39,14 @@ var hovered = -1
 var menu_open = false
 var commands=[]
 var last_action_state=[]
-var speed = 1.
 var motion = 1.
 var queued_demo = []
 var quitting = false
-var trails = []
-var result_sound = false
 var visual_beats = []
 var previous_beat = {}
 var wave_energy = 0.0
 var wave_target = 0.0
-var lightning_at = -99.0
-var lightning_used = false
+var thunder_at = -99.0
 var result_tier = 0
 var last_input = 0.0
 var display_clock = 0.0
@@ -137,7 +135,6 @@ func apply_state(data):
 	scenery(floori(g.leg/3.)%8,int(g.ship),g.hazard!="")
 	fx.configure(prefs)
 	motion = .18 if prefs.calm else 1.
-	speed = 1.0
 	last_input=time
 	resting=false
 	selection.clear()
@@ -201,6 +198,8 @@ func pick(id):
 			return
 		selection.append(id)
 		fx.slide(1.16+.05*selection.size(),-8.)
+	cards[id].born=minf(time-.33,cards[id].born)
+	cards[id].voice=true
 	cards[id].tapped = time
 	peek()
 
@@ -212,26 +211,32 @@ func flip_boost():
 	fx.play("splash_07",-10.,1.34 if boost else .97)
 	peek()
 
-func arrange():
-	layout = g.hand.duplicate()
-	layout.sort_custom(func(i,j):
-		var a=g.deck[int(i)]
-		var b=g.deck[int(j)]
+func sorted_hand(game):
+	var ids=game.hand.duplicate()
+	ids.sort_custom(func(i,j):
+		var a=game.deck[int(i)]
+		var b=game.deck[int(j)]
 		if prefs.sort=="rank": return a.r>b.r if a.r!=b.r else a.s<b.s
 		return a.s<b.s if a.s!=b.s else a.r>b.r)
+	return ids
+
+func hand_position(i,cols):
+	return Vector2(11+518./cols*(i%cols+.5),673+142*floori(float(i)/cols))
+
+func arrange():
+	layout=sorted_hand(g)
 	var cols=maxi(4,ceili(layout.size()*.5))
-	var dx=518./cols
 	var next={}
 	var order=0
 	for i in layout.size():
 		var id = int(layout[i])
-		var target = Vector2(11+dx*(i%cols+.5),673+142*floori(float(i)/cols))
+		var target=hand_position(i,cols)
 		var c = cards.get(id)
 		if not c:
 			c={"born":time+.039*order*motion,"p":target,"lift":0.,"vel":0.,"hit":-10.,"tapped":-10.,"voice":false}
 			order+=1
 		c.target = target
-		c.w = dx-10
+		c.w = 518./cols-10
 		next[id]=c
 	cards=next
 	deck_count=g.stack.size()
@@ -261,41 +266,82 @@ func submit(op):
 		previous_beat={}
 		visual_beats=build_beats(hand.steps)
 		result_tier=score_tier(hand.points)
-		lightning_used=false
-		next_step=time+.10
-		fx.play("cardShove2",-9.,.93)
+		if after.g.status in ["won","victory"]:result_tier=maxi(1,result_tier)
+		banked=false
 		if prefs.fast or prefs.calm:
-			fx.reward(result_tier,after.g.status in ["won","victory"])
+			fx.reward(result_tier)
 			finish()
+			return
+		stage_cards()
+		next_step=time+Impact.THROW+Impact.STAGGER*(selection.size()-1)
+		fx.play("cardShove2",-10.,.21/(next_step-time))
 	else:
 		phase="discard"
+		step_index=0
+		next_step=time
 		fx.play("cardFan1",-11.,1.12)
-		fx.play("riffle",-6.,1.05)
-		for i in selection.size():
-			get_tree().create_timer(.055*i+.02).timeout.connect(fx.slide.bind(1.12-.08*i,-11.))
+		if prefs.calm:finish()
+		else:fx.play("riffle",-8.,1.05)
+
+func stage_cards():
+	var reserve=0
+	for id in layout:
+		var c=cards[int(id)]
+		var i=selection.find(int(id))
+		var played=i>=0
+		c.seat=Impact.seat(i if played else reserve,selection.size() if played else layout.size()-selection.size(),c.w,played)
+		if not played:reserve+=1
+		c.born=minf(c.born,time-.33)
+		c.voice=true
+
+func retained_id(id):
+	# Breaking cards renumbers every later card in the deck.
+	var next_id=id
+	if hand:
+		for broken in hand.extras.broken:
+			if broken<id:next_id-=1
+	return next_id
+
+func return_cards():
+	# Fly directly into the sorted replacement hand.
+	var ids=sorted_hand(after.g)
+	var cols=maxi(4,ceili(ids.size()*.5))
+	for id in cards:
+		if id in selection:continue
+		var i=ids.find(retained_id(id))
+		if i<0:continue
+		var c=cards[id]
+		c.target=hand_position(i,cols)
+		c.p=c.target
 
 func skip():
 	if phase=="idle":return
+	wave_energy=0.
 	fx.play("cardPlace2",-8.)
 	finish()
 
 func finish():
-	for id in selection: cards.erase(int(id))
+	var kept={}
+	for id in cards:
+		if id in selection:continue
+		var c=cards[id]
+		kept[retained_id(id)]=c
+		c.erase("seat")
+		c.hit=-10.
+	cards=kept
 	apply_state(after)
 	after={}
+	visual_beats.clear()
+	previous_beat={}
+	banked=false
 	burst_time=-9.
 	pulse_time=-9.
 	digits_time=-9.
 	wave_target=0.0
-	lightning_at=-99.0
-	drops.clear()
-	trails.clear()
-
-func scatter(origin,n,col,energy=1.):
-	if prefs.calm:return
-	for i in n:
-		var v=Vector2(randf_range(-92,92),randf_range(-182,-42))*energy
-		drops.append({"p":origin,"v":v,"birth":time,"life":randf_range(.28,.59),"size":randf_range(1.,3.1),"c":col,"star":i%4==0})
+	thunder_at=-99.
+	gear_time.clear()
+	surf.set_shader_parameter("impact",0.)
+	ship.modulate=Color.WHITE
 
 func score_tier(points):
 	var gain=float(points)/maxf(1.,float(g.goal))
@@ -328,41 +374,65 @@ func strike():
 	var raw_points=float(beat.a)*float(beat.b)
 	var ratio=raw_points/maxf(1.0,float(g.goal))
 	wave_target=maxf(wave_target,clampf(log(1.0+ratio)/log(25.0),0.,1.))
-	var peak=maxf(1.0,float(previous_beat.b))
-	var surge=float(beat.b)/peak
-	if not prefs.calm and not lightning_used and (surge>=4.0 and ratio>=4.0 or ratio>=40.0):
-		lightning_at=time
-		lightning_used=true
+	var surge=float(beat.b)/maxf(1.,float(previous_beat.b))
+	if thunder_at<0. and ratio>=4.:
+		thunder_at=time
 		fx.thunder()
-	var wait=.176
+	var gear=src and src in g.items
+	var special=beat.name in ["五件齐鸣","破浪","雷鸣炮","乘风"]
 	if id!=null and cards.has(int(id)):
-		var c=cards[int(id)]
-		c.hit=time
-		scatter(c.target-Vector2(0,65),2+score_tier(raw_points)*2,GOLD,.64)
-	if src and src in g.items:
-		var pos=gear_center(g.items.find(src))
-		gear_time[src]=time
-		scatter(pos,3+score_tier(raw_points)*3,GOLD)
-		if not prefs.calm:
-			var tint=Color("ffad85") if beat.b!=previous_beat.b else BLUE
-			var target=Vector2(345 if beat.b!=previous_beat.b else 194,476)
-			trails.append({"start":pos,"end":target,"birth":time,"tint":tint,"arch":pos.lerp(target,.44)+Vector2((pos.x-270.)*.18,32.)})
-		wait=.216
-	elif beat.name in ["五件齐鸣","破浪","乘风"]:
+		cards[int(id)].hit=time
+	if gear:gear_time[src]=time
+	if special:
 		for k in g.items:gear_time[k]=time
-		wait=.27
 		burst_time=time
-		scatter(Vector2(268,485),7+score_tier(raw_points)*5,MINT)
-	elif step_index==0: wait=.27
-	elif id==null:wait=.121
-	if hand.steps.size()>=50:
-		wait=minf(wait,.105 if step_index>0 and step_index<visual_beats.size()-1 else .21)
-	fx.pulse(beat,step_index)
+	# Card runs accelerate. Let a big multiplier hang before the next hit.
+	var rapid=hand.steps.size()>=50
+	var wait=lerpf(.184,.116,minf(1.,step_index/8.))
+	if step_index==0:wait=.194
+	elif special:wait=.232
+	elif gear:wait=.174 if beat.get("retrigger") else .206
+	elif id==null:wait=.158
+	if rapid and step_index>0 and not special:wait=.081
+	if surge>=2. and not rapid:wait+=.045
+	fx.pulse(beat,step_index,rapid)
 	step_index+=1
-	next_step=time+wait/speed
+	next_step=time+wait
+
+func advance_score():
+	if phase=="score" and time>=next_step:
+		if step_index<visual_beats.size():
+			strike()
+		else:
+			phase="windup"
+			since=time
+			next_step=time+.09+.018*result_tier
+	elif phase=="windup" and time>=next_step:
+		phase="crest"
+		digits_time=time
+		burst_time=time
+		if result_tier>0:wave_target=maxf(wave_target,.37+result_tier*.19)
+		fx.reward(result_tier)
+	elif phase=="crest" and time-digits_time>.36+.135*result_tier:
+		phase="collect"
+		since=time
+		return_cards()
+		fx.play("cardFan1",-15.,1.25)
+	elif phase=="collect":
+		if not banked and time-since>=Impact.BANK:
+			banked=true
+			fx.deposit(result_tier)
+		if time-since>.39:finish()
+	elif phase=="discard":
+		if step_index<selection.size() and time>=next_step:
+			fx.slide(1.12-.08*step_index,-12.)
+			step_index+=1
+			next_step=time+.038
+		if time-since>.285+.038*(selection.size()-1):finish()
 
 func rolled(before,after_text,value,fraction):
 	if before==value or fraction>=.99:return after_text
+	if floorf(before)!=before or floorf(value)!=value or absf(value-before)<4.:return after_text
 	var v=lerpf(float(before),float(value),1.-pow(1.-fraction,3.))
 	if absf(v)>=1e11:return after_text
 	var label_text=str(int(v))
@@ -415,49 +485,29 @@ func _process(delta):
 		c.vel+=((lift-c.lift)*565.-c.vel*34.)*dt
 		c.lift+=c.vel*dt
 		c.p=c.p.lerp(c.target,1.-exp(-17.*dt))
-		if time>c.born+.105 and not c.voice:
+		if g.status=="play" and time>c.born+.105 and not c.voice:
 			c.voice=true
 			fx.slide(.91+float(layout.find(id))*.037,-17.)
-	if phase=="score" and time>=next_step:
-		if step_index<visual_beats.size():strike()
-		else:
-			phase="crest"
-			digits_time=time
-			burst_time=time
-			result_sound=false
-			if result_tier>0:
-				wave_target=maxf(wave_target,.37+result_tier*.19)
-				fx.play("splash_04",-21.+result_tier*2,.82+result_tier*.12)
-	if phase=="crest":
-		var age=(time-digits_time)*sqrt(speed)
-		if age>.24 and not result_sound:
-			result_sound=true
-			fx.reward(result_tier,after.g.status in ["won","victory"])
-		if result_tier>0 and age>.11 and age<.68 and randf()<delta*(10.+result_tier*12.):
-			scatter(Vector2(20+500*(age-.11)/.57,478),2,GOLD if hand.crest else MINT,.81)
-		if age>(.54 if result_tier==0 else .84+result_tier*.12):
-			phase="collect"
-			since=time
-			fx.play("cardFan1",-13.,.93)
-	elif phase in ["discard","collect"] and (time-since)*speed>.34+.047*selection.size():
-		finish()
+	advance_score()
 	var t=display_clock*motion
 	var sea_energy=wave_energy if not prefs.calm else 0.0
 	var roll=2.0+sea_energy*6.5
-	ship.position=Vector2(16+sin(t*1.22)*roll,65+sin(t*(2.1+sea_energy*.5))*roll-2.-sea_energy*6.)
-	ship.rotation=(.015+sea_energy*.045)*sin(t*1.68-.6)
+	var shock=exp(-10.*(time-thunder_at))
+	ship.position=Vector2(16+sin(t*1.22)*roll,63+sin(t*2.1)*roll-sea_energy*6.-shock*8.)
+	ship.rotation=(.015+sea_energy*.045)*sin(t*1.68-.6)-shock*.05
+	ship.modulate=Color(1.+.35*shock,1.+.46*shock,1.+.68*shock)
 	ocean.set_shader_parameter("clock",t)
 	ocean.set_shader_parameter("swell",sea_energy)
 	ocean.set_shader_parameter("front",.5+.35*sin(t*1.45))
 	surf.set_shader_parameter("clock",t)
-	var age=(time-burst_time)*sqrt(speed)
+	var age=time-burst_time
+	var impact=clampf(1.-(time-digits_time)/.45,0.,1.)
+	surf.set_shader_parameter("impact",impact)
+	surf.set_shader_parameter("strength",.34+.22*result_tier)
 	surf.set_shader_parameter("front",-.15+1.28*clampf(age/.79,0.,1.))
 	surf.set_shader_parameter("swell",(clampf(1.6-age,0.,1.)*.64+sea_energy*.32)*motion if result_tier>0 or phase=="score" else 0.)
 	surf.set_shader_parameter("quiet",0.18 if phase=="idle" else 0.60+sea_energy*.4)
-	surf.set_shader_parameter("gold",1. if g.wave>=3 else 0.)
-	for i in range(drops.size()-1,-1,-1):
-		if time-drops[i].birth>drops[i].life:drops.remove_at(i)
-	while trails and (time-trails[0].birth)*speed>.31:trails.pop_front()
+	surf.set_shader_parameter("gold",1. if g.wave>=3 or (result_tier>0 and phase in ["crest","collect"]) else 0.)
 	if demo and script_index<queued_demo.size() and time>=queued_demo[script_index][0]:
 		var ev=queued_demo[script_index]
 		script_index+=1
@@ -473,30 +523,18 @@ func gear_center(i):
 func _draw():
 	if not g:return
 	draw_top()
-	var flash=1.-(time-lightning_at)/.28
-	if flash>0. and not prefs.calm:
-		var mark=PackedVector2Array([Vector2(429,77),Vector2(400,110),Vector2(420,109),Vector2(378,156)])
-		draw_polyline(mark,Color(BLUE,.30*flash),7.,true)
-		draw_polyline(mark,Color(CREAM,.75*flash),2.,true)
 	draw_tools()
+	if phase=="score" and beat:
+		var src=beat.get("source")
+		if src and src in g.items:
+			var mult=beat.b!=previous_beat.b
+			var pos=gear_center(g.items.find(src))+Vector2(0,27)
+			var target=Vector2(322 if mult else 218,456)
+			Impact.wake(self,pos,target,Vector2(pos.x,423),(time-pulse_time)/.16,Impact.MULT if mult else BLUE)
 	draw_score()
 	draw_deck()
-	for strand in trails:
-		var progress=(time-strand.birth)*speed/.31
-		var point=strand.start
-		for j in 13:
-			var alpha=clampf((progress-.025*(12-j))*1.4,0.,1.)
-			var next=strand.start.bezier_interpolate(strand.arch,strand.arch,strand.end,alpha)
-			var fade=(j/12.)*sin(PI*progress)
-			if j>0:rule(point,next,Color(strand.tint,fade),1.+fade*2.)
-			point=next
-		glint(point,5.*sin(PI*progress),CREAM)
-	for d in drops:
-		var a=time-d.birth
-		var p=d.p+d.v*a+Vector2(0,266*a*a)
-		var c=Color(d.c,1.-pow(a/d.life,2))
-		if d.star:glint(p,d.size*1.8,c)
-		else:draw_circle(p,d.size*.63,c,true,-1.,true)
+	if phase=="collect":
+		Impact.wake(self,Vector2(270,449),Vector2(68,183),Vector2(38,361),(time-since)/.297,GOLD)
 	if time<notice_until and not menu_open:
 		box(Rect2(51,551,438,46),INK,GOLD)
 		label(tooltip,60,573,420,17,GOLD)
@@ -523,14 +561,21 @@ func draw_top():
 	label("第 %d 海域     /     航段 %d · 3"%[1+floori(g.leg/3.),int(g.leg)%3+1],35,129,235,15,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
 	var text=state.score
 	var bar=clampf(g.score/g.goal,0.,1.)
-	if phase=="collect":
-		text=after.score
-		bar=lerpf(bar,clampf(after.g.score/g.goal,0.,1.),minf(1.,(time-since)*5.))
+	var glow=0.
+	if phase=="collect" and banked:
+		var a=time-since-Impact.BANK
+		glow=clampf(1.-a/.21,0.,1.)
+		var u=1.-pow(1.-clampf(a/.145,0.,1.),3.)
+		text=rolled(g.score,after.score,after.g.score,u)
+		bar=lerpf(bar,clampf(after.g.score/g.goal,0.,1.),u)
 	var wide=clampf(NUM.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,43).x,30.,153.)
-	label(text,33,171,wide+2,43,CREAM,NUM)
+	draw_set_transform(Vector2(33,171),0.,Vector2(1.,1.+.23*glow*glow))
+	label(text,0,0,wide+2,43,CREAM.lerp(GOLD,glow),NUM)
+	normal()
 	label("/ "+state.goal,43+wide,176,251-wide,18,CREAM,latin,HORIZONTAL_ALIGNMENT_LEFT)
 	box(Rect2(35,201,235,7),Color("325061"),Color.TRANSPARENT,3)
-	if bar>0:box(Rect2(35,201,235*bar,7),MINT,Color.TRANSPARENT,3)
+	if bar>0:box(Rect2(35,201,235*bar,7),GOLD if glow>0. and result_tier>0 else MINT,Color.TRANSPARENT,3)
+	if glow>0.:glint(Vector2(35+235*bar,204),11.*glow,CREAM)
 	box(Rect2(386,79,122,38),Color("f8c274") if g.wave>=3 else Color("081a2bf2"),GOLD)
 	symbol("wave",Vector2(407,98),21,INK if g.wave>=3 else GOLD)
 	label("破浪 ×%d"%(3 if g.rig else 2) if g.wave>=3 else "蓄浪 %d/3"%g.wave,424,98,75,16,INK if g.wave>=3 else GOLD)
@@ -563,9 +608,9 @@ func draw_tools():
 		if key:
 			var color=[LIGHT,BLUE,Color("dcafff"),GOLD][int(meta.quality[key])]
 			box(r,Color("0b2334"),Color(color,.38),9)
-			if a<.44:
-				draw_arc(Vector2.ZERO,30+18*a/.44,0,TAU,50,Color(GOLD,1.-a/.44),2.,true)
-				draw_circle(Vector2.ZERO,30,Color(GOLD,(1.-a/.44)*.25))
+			if a<.33 and not prefs.calm:
+				Impact.sparks(self,Vector2(0,-17),a,color,7,32.)
+				draw_rect(r.grow(2),Color(GOLD,1.-a/.33),false,2.,true)
 			var stamp=svg("item"+key,engravings.gears[key])
 			draw_texture_rect(stamp,r.grow(-8),false)
 			if g.finish.has(key):jewel(Vector2(0,28),5,MINT)
@@ -592,39 +637,23 @@ func draw_score():
 		rule(Vector2(16,y),Vector2(524,y),Color("847352"))
 		for x in [17,523]:jewel(Vector2(x,y),4)
 	var caption=""
-	var center=Vector2(270,475)
 	if phase in ["crest","collect"]:
 		caption="本手得分  ·  "+meta.hands[int(hand.h)][0]
 		if hand.crest:caption+="  ·  破浪"
-		var age=(time-digits_time)*sqrt(speed)
-		var text=hand.total
-		var length=NUM.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,56).x+text.length()*1.5
-		var fit=minf(1.,452./length)
-		var x=270-length*fit*.5
-		for i in text.length():
-			var ch=text[i]
-			var w=NUM.get_string_size(ch,HORIZONTAL_ALIGNMENT_LEFT,-1,56).x+1.5
-			var local=age-.018*i
-			var offset=age-(.094+(x+w*fit*.5-16)/508.*.62)
-			var wave=(exp(-pow(offset*10.,2.))-.37*exp(-pow((offset-.11)*13.,2.)))*(.13 if result_tier==0 else .68+result_tier*.18)
-			var scale_up=clampf(1.-pow(1.-clampf(local*6.,0.,1.),3.),.02,1.)
-			var y=475+(1.-scale_up)*14*motion-wave*17*motion
-			draw_set_transform(Vector2(x+w*fit*.5,y),-.08*wave*motion,Vector2(scale_up,scale_up*(1.+.12*wave*motion))*fit)
-			label(ch,-w/2.,4,w,56,INK,NUM)
-			label(ch,-w/2.,0,w,56,GOLD.lerp(Color.WHITE,clampf(.45+wave,0.,1.)),NUM)
-			normal()
-			x+=w*fit
-	elif phase=="score" and beat:
-		caption=beat.name+"   "+beat.get("add","")
-		if beat.get("count",1)>1:caption+="   ·   合并播放 %d 步"%beat["count"]
+		Impact.total(self,hand.total,time-digits_time,result_tier)
+	elif phase in ["score","windup"]:
+		var current=beat if beat else visual_beats[0]
+		var prev=previous_beat if previous_beat else current
+		caption=current.name+"   "+current.get("add","")
+		if current.get("count",1)>1:caption+="   ·   合并播放 %d 步"%current["count"]
 		var a=time-pulse_time
-		var fraction=clampf((a-.024)/maxf(.035,minf(.13,(next_step-pulse_time)*.82)),0.,1.)
-		var punch=.11*exp(-13.*a)*sin(a*28.)*motion
-		var chips_y=-punch*32. if beat.a!=previous_beat.a else 0.
-		var mult_y=-punch*47. if beat.b!=previous_beat.b else 0.
-		label(rolled(previous_beat.a,beat.left,beat.a,fraction),64,477+chips_y,179,36,BLUE,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
-		label("×",250,477,40,28,GOLD,latin)
-		label(rolled(previous_beat.b,beat.right,beat.b,fraction),297,477+mult_y,179,36,Color("ffad85"),NUM,HORIZONTAL_ALIGNMENT_LEFT)
+		var wind=clampf((time-since)/(next_step-since),0.,1.) if phase=="windup" else 0.
+		var fraction=clampf(a/.066,0.,1.)
+		var left=rolled(prev.a,current.left,current.a,fraction)
+		var right=rolled(prev.b,current.right,current.b,fraction)
+		Impact.factor(self,left,-1,step_index==1 or current.a!=prev.a,a,wind)
+		Impact.factor(self,right,1,step_index==1 or current.b!=prev.b,a,wind)
+		label("×",250,475,40,roundi(31+10*wind),GOLD,NUM)
 	elif preview:
 		var title=meta.hands[int(preview.h)][0]
 		label(title,35,467,158,26,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
@@ -662,17 +691,39 @@ func draw_score():
 	if preview and phase=="idle":label(caption,141,509,363,18,CREAM,small,HORIZONTAL_ALIGNMENT_RIGHT)
 	else:label(caption,31,525,478,17,CREAM,small)
 
-func draw_deck():
+func draw_hand_header():
 	label("手牌  %d / 5"%selection.size(),17,575,108,17,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
 	if selection and phase=="idle":label("清空",124,575,55,16,GOLD)
 	if g.scrolls:label("航令 ×%d"%g.scrolls.size(),191,575,90,16,MINT)
 	if state.hazard:label(state.hazard[1],280,575,69,16,Color("ffbb97"))
 	symbol("sort",Vector2(398,575),20,GOLD)
 	label("按花色排列" if prefs.sort=="rank" else "按点数排列",410,575,115,16,GOLD)
+
+func draw_deck():
+	if phase in ["idle","discard"]:draw_hand_header()
+	var active=-1
+	if phase=="score" and beat.get("id")!=null:active=int(beat.id)
 	for id in cards:
-		if id not in selection:draw_card(id)
+		if id!=active and id not in selection:draw_card(id)
 	for id in selection:
-		if cards.has(id):draw_card(id)
+		if id!=active and cards.has(id):draw_card(id)
+	if cards.has(active):
+		draw_card(active)
+		draw_gain(cards[active].seat,active in selection)
+
+func draw_gain(seat,played):
+	var age=time-pulse_time
+	var tint=Impact.MULT if beat.b!=previous_beat.b else BLUE
+	var origin=seat.origin-Vector2(0,63.*seat.get_scale().y)
+	var rise=1.-pow(1.-minf(1.,age/.15),3.)
+	var p=origin-Vector2(0,30.+16.*rise)
+	if not played:p.y=778.-9.*rise
+	p.x=clampf(p.x,44.,496.)
+	Impact.sparks(self,origin,age,tint,6,41. if played else 23.)
+	var delta=beat.get("add","")
+	var font_size=25 if played else 19
+	label(delta,p.x-40,p.y+2,80,font_size,INK,NUM)
+	label(delta,p.x-40,p.y,80,font_size,tint,NUM)
 
 func draw_card(id):
 	var c=cards[id]
@@ -681,27 +732,40 @@ func draw_card(id):
 	var age=time-c.born
 	if age<0:return
 	var hit=time-c.hit
-	var recoil=sin(hit*24.)*exp(-hit*9.)*motion
 	var turn=clampf(age/.33,0.,1.)
 	var fly=pow(1.-turn,3.)*motion
 	var lift=c.lift
 	var offset=(c.p.x-270)/260.
-	var tap=exp(-13.*(time-c.tapped))*sin(23.*(time-c.tapped))*motion
-	var position_on_table=c.p+Vector2(84*fly,-13*lift-11*recoil-6*tap-59*fly)
-	var angle=(offset*(.019+.022*lift)+tap*.065*offset+recoil*.073*sign(offset)-fly*.21)*motion
+	var tap=exp(-14.*(time-c.tapped))*sin(32.*(time-c.tapped))*motion
+	var position_on_table=c.p+Vector2(84*fly,-13*lift-11*tap*(1. if selected else -.55)-59*fly)
+	var angle=(offset*(.019+.022*lift)+tap*.065*offset-fly*.21)*motion
 	var flip=1.-motion*(1.-abs(cos(turn*PI)))
-	var squeeze=1.-.055*tap+.087*recoil+.025*lift
+	var squeeze=1.+.046*tap+.025*lift
 	if hovered==id and phase=="idle" and not menu_open:
 		var cursor=(get_local_mouse_position()-c.p)/65.
 		angle+=clampf(cursor.x,-1.,1.)*.05*lift*motion
 	var fade=1.
-	if phase in ["discard","collect"] and selected:
-		var away=clampf(((time-since)*speed-.046*selection.find(id))/.31,0.,1.)
+	var shadow=6.+4.*lift
+	var staged=c.has("seat")
+	if phase=="discard" and selected:
+		var away=clampf(((time-since)-.038*selection.find(id))/.28,0.,1.)
 		if away>=1.:return
-		position_on_table+=Vector2(-170*away*away,-sin(PI*away)*35-86*away*away)*motion
-		angle-=.39*away*motion
-		squeeze*=1.-.98*pow(away,3.)
-	elif phase!="idle" and not selected:fade=.56
+		position_on_table+=Vector2(36*sin(PI*away)-630*away*away,-sin(PI*away)*38-28*away)*motion
+		angle-=.43*away*motion
+		squeeze*=1.-.48*away*away
+	elif staged:
+		var leave=time-since if phase=="collect" else 0.
+		var flight=time-since if phase=="score" else 1.
+		var rest=Transform2D(angle,Vector2.ONE*squeeze,0.,position_on_table)
+		var pose=Impact.pose(rest,c.seat,flight,selection.find(id),hit,leave)
+		shadow+=clampf((c.seat.origin.y-pose.origin.y)*.4,0.,14.) if selected else 0.
+		position_on_table=pose.origin
+		angle=pose.get_rotation()
+		squeeze=pose.get_scale().y
+		flip=pose.get_scale().x/squeeze
+		if not selected:
+			if leave<.18 and hit>.22:fade=.68
+		elif not is_scoring_card(id):fade=.78
 	elif selection.size()>=5 and not selected:fade=.76
 	var w=c.w
 	var left=-w*.5
@@ -712,7 +776,7 @@ func draw_card(id):
 	var col=[Color("fcf2d7"),Color("d5e4ed"),Color("ffe4a3"),Color("e1f8ed"),Color("e9faff"),Color("b4eae8"),Color("ffcab0")][f]
 	var edge=GOLD if selected else Color("efe3c6")
 	var accent=Color("c8ae84") if f==0 else [GOLD,HAIR,Color("be883f"),Color("68aabb"),BLUE,Color("248c93"),RED][f]
-	box(Rect2(r.position+Vector2(0,6+4*lift),r.size),Color("010d1b78"),Color.TRANSPARENT,12)
+	box(Rect2(r.position+Vector2(0,shadow),r.size),Color("010d1b78"),Color.TRANSPARENT,12)
 	box(Rect2(r.position+Vector2(0,4),r.size),Color("c9b994") if not selected else Color("d89246"),Color.TRANSPARENT,10)
 	box(r,col,edge,10,2)
 	if turn<.5 and motion>.5:
@@ -746,8 +810,13 @@ func draw_card(id):
 			rule(Vector2(-left-12,-47),Vector2(-left-5,-55),INK,2.)
 		else:rule(Vector2(-left-16,-51),Vector2(-left-6,-51),INK,2.)
 	if fade<1.:box(r,Color(INK,1.-fade),Color.TRANSPARENT,10)
-	if hit<.33:
-		draw_arc(Vector2(13,14),24+hit*83.,0.,TAU,42,Color(GOLD,1.-hit/.33),3.,true)
+	if staged and hit<.22:
+		Impact.card_hit(self,hit,w,GOLD)
+	elif selected and not prefs.calm and phase=="idle" and time-c.tapped<.16:
+		var u=(time-c.tapped)/.16
+		var p=Vector2(left+9+(w-18)*u,58)
+		rule(p-Vector2(minf(35.,(w-18)*u),0),p,Color(GOLD,1.-u),3.)
+		glint(p,7.*sin(PI*u),CREAM)
 	normal()
 
 func is_scoring_card(id):

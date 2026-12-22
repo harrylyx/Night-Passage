@@ -116,6 +116,7 @@ func jewel(p,r,c=GOLD):
 	draw_colored_polygon(PackedVector2Array([p+Vector2(0,-r),p+Vector2(r*.73,0),p+Vector2(0,r),p-Vector2(r*.73,0)]),c)
 
 func glint(p,r,c):
+	if r<.5:return # Subpixel tips can collapse to the same vertex at the end of a fade.
 	var pts = PackedVector2Array()
 	for i in 8:
 		pts.append(p+Vector2(0,r*(.23 if i%2 else 1.)).rotated(i*PI/4.))
