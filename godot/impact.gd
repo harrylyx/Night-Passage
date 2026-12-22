@@ -52,17 +52,17 @@ static func wake(t,start,end,bend,progress,tint,power:=1.0):
 	var tail=clampf(1.65*progress-.65,0.,1.)
 	var head=minf(1.,1.65*progress)
 	var point=start.bezier_interpolate(bend,bend,end,tail)
-	var p=clampf(power,.8,2.2)
+	var p=clampf(power,.8,2.0)
 	for j in range(1,11):
 		var weight=j*.1
 		var next=start.bezier_interpolate(bend,bend,end,lerpf(tail,head,weight))
 		var light=sin(PI*progress)*weight
-		t.rule(point,next,Color(tint,light*(.18+.08*p)),(8.+.45*p*4.)*weight)
-		t.rule(point,next,Color(tint,minf(1.,light*p)),(.6+2.2*weight)*(.85+.25*p))
-		if p>1.25:
-			t.rule(point,next,Color(t.CREAM,light*.65*minf(1.,p-1.)),1.1*weight)
+		t.rule(point,next,Color(tint,light*(.16+.06*p)),(7.+.35*p*4.)*weight)
+		t.rule(point,next,Color(tint,minf(1.,light*p)),(.6+2.0*weight)*(.85+.2*p))
+		if p>1.2:
+			t.rule(point,next,Color(t.CREAM,light*.6*minf(1.,p-1.)),1.0*weight)
 		point=next
-	t.glint(point,(7.+3.5*(p-1.))*sin(PI*progress),t.CREAM)
+	t.glint(point,(6.5+3.*(p-1.))*sin(PI*progress),t.CREAM)
 
 static func sparks(t,origin,age,tint,amount,reach):
 	if age<0. or age>=.38:return
@@ -86,66 +86,70 @@ static func card_hit(t,age,w,tint,heat:=0.0):
 		t.rule(p,p+Vector2.DOWN*44,Color(flare,strength),4.+1.8*heat)
 		t.glint(p,(9.+4.5*heat)*strength,t.CREAM)
 
-# Breaking sea waves and billowing foam crests that rise out of the score band based on multiplier.
+# Streamlined woodblock sea ribbons with tapered calligraphic crests (no circular bubble blobs).
 static func wave_crests(t,rect: Rect2,clock: float,heat: float,m_scale: float):
 	var power=clampf(maxf(heat,m_scale*.9),0.,1.)
-	if power<=.05:return
-	var intensity=clampf((power-.05)/.95,0.,1.)
-	var deep_teal=Color("0e7c8f")
+	if power<=.10:return
+	var intensity=clampf((power-.10)/.90,0.,1.)
+	var deep_teal=Color("0b5d73")
 	var bright_cyan=Color("58eef2")
-	var foam_white=Color("ecfeff")
-	var crest_gold=Color("ffd980")
-	var base_y=rect.position.y+8.
-	var segs=26
-	# Two staggered rolling wave silhouettes rising above the top horizon line.
+	var frost=Color("e8feff")
+	var gold=Color("ffd980")
+	var base_y=rect.position.y+6.
+	var segs=36
 	for layer in 2:
-		var pts=PackedVector2Array()
 		var back=layer==0
-		var amp=lerpf(5.,44. if back else 30.,intensity)
-		var speed=(2.2 if back else 3.2)+intensity*3.0
-		var phase=(1.7 if back else 0.0)
-		var freq=2.6 if back else 3.8
-		pts.append(Vector2(rect.position.x,base_y+4.))
+		var amp=lerpf(6.,38. if back else 26.,intensity)
+		var speed=(1.9 if back else 2.8)+intensity*2.4
+		var phase=1.8 if back else 0.0
+		var freq=2.2 if back else 3.2
+		var steep=.24+intensity*.40
+		var top_pts=PackedVector2Array()
+		var poly=PackedVector2Array()
+		poly.append(Vector2(rect.position.x,base_y+4.))
 		for i in segs+1:
 			var u=float(i)/float(segs)
 			var x=lerpf(rect.position.x,rect.end.x,u)
-			var edge=0.55+0.65*pow(absf(u-.5)*2.,1.2)
-			var s1=pow(maxf(0.,sin(u*TAU*freq-clock*speed+phase)*.5+.5),1.35)
-			var s2=sin(u*TAU*(freq*1.8)+clock*speed*.7+phase)*.5+.5
-			var h=amp*(.28+.62*s1+.24*s2)*edge
-			pts.append(Vector2(x,base_y-h))
-		pts.append(Vector2(rect.end.x,base_y+4.))
-		var fill=deep_teal.lerp(bright_cyan,.25 if back else .55)
-		t.draw_colored_polygon(pts,Color(fill,(.18 if back else .24)+intensity*(.20 if back else .24)))
-		# Curling crest highlights and layered foam bubble plumes on peaks.
-		if not back:
-			var line_col=bright_cyan.lerp(foam_white,.55+intensity*.35)
-			for i in range(1,segs):
-				t.draw_line(pts[i],pts[i+1],Color(line_col,.35+.50*intensity),1.8+2.4*intensity,true)
-			var peak_count=int(lerpf(4.,9.,intensity))
-			for p_i in peak_count:
-				var pu=(float(p_i)+.5)/float(peak_count)+sin(clock*1.4+p_i*2.1)*.03
-				var px=lerpf(rect.position.x+20.,rect.end.x-20.,clampf(pu,.04,.96))
-				var pedge=0.58+0.62*pow(absf(pu-.5)*2.,1.15)
-				var ps=pow(maxf(0.,sin(pu*TAU*freq-clock*speed)*.5+.5),1.25)
-				var py=base_y-amp*(.32+.62*ps)*pedge
-				var foam_r=lerpf(3.2,14.5,maxf(m_scale,intensity*.85))*(.68+.52*ps)
-				var fcol=foam_white.lerp(crest_gold,smoothstep(.58,.96,power)*.32)
-				# Main curling crest puffs (3-5 overlapping bubbles).
-				var puffs=3 if foam_r<7.5 else 5
-				for j in puffs:
-					var spread=(float(j)-float(puffs-1)*.5)*foam_r*.78
-					var lift=-sin(float(j+1)/float(puffs+1)*PI)*foam_r*.48
-					var rr=foam_r*(.55+.45*sin(float(j+1)/float(puffs+1)*PI))
-					t.draw_circle(Vector2(px+spread,py+lift),rr,Color(bright_cyan,.24+.28*intensity))
-					t.draw_circle(Vector2(px+spread,py+lift-.8),rr*.76,Color(fcol,.46+.44*intensity))
-					if rr>4.5:
-						t.draw_circle(Vector2(px+spread-rr*.22,py+lift-rr*.26),rr*.28,Color(Color.WHITE,.62*intensity))
-				# Curling droplet tip leaping off large crests.
-				if intensity>.28:
-					var dir_x=1. if p_i%2==0 else -1.
-					var tip=Vector2(px+dir_x*(foam_r*1.15+sin(clock*5.+p_i)*3.),py-foam_r*(.75+.55*intensity))
-					t.draw_circle(tip,maxf(1.6,foam_r*.26),Color(fcol,.72*intensity))
+			var env=sin(u*PI)
+			var edge_lift=.38+.62*pow(absf(u-.5)*2.,1.1)
+			var arg=u*TAU*freq-clock*speed+phase
+			var sw=sin(arg+steep*sin(arg))*.5+.5
+			var h=amp*(.22+.78*pow(sw,1.25))*(.55+.45*edge_lift)*(.35+.65*env)
+			var pt=Vector2(x,base_y-h)
+			top_pts.append(pt)
+			poly.append(pt)
+		poly.append(Vector2(rect.end.x,base_y+4.))
+		var fill=deep_teal.lerp(bright_cyan,.18 if back else .42)
+		t.draw_colored_polygon(poly,Color(fill,(.15 if back else .20)+intensity*(.14 if back else .22)))
+		# Tapered woodblock crest stroke along the upper ridge.
+		var edge_col=frost.lerp(gold,smoothstep(.65,1.,power)*.28) if not back else bright_cyan.lerp(frost,.45)
+		for i in segs:
+			var u=(float(i)+.5)/float(segs)
+			var taper=pow(sin(u*PI),.75)
+			var w=(1.4+3.2*intensity)*taper if not back else (1.0+1.6*intensity)*taper
+			if w<.35:continue
+			t.draw_line(top_pts[i],top_pts[i+1],Color(edge_col,((.36 if back else .68)+intensity*.28)*taper),w,true)
+		# Crisp curling hook strokes leaping off the highest front crests.
+		if not back and intensity>.25:
+			for i in range(4,segs-3,4):
+				if top_pts[i].y<top_pts[i-1].y and top_pts[i].y<=top_pts[i+1].y:
+					var p0=top_pts[i]
+					var dir_x=1. if i%8==0 else -1.
+					var reach=lerpf(10.,28.,intensity)
+					var curl_pts=PackedVector2Array([
+						p0+Vector2(-dir_x*4.,1.),
+						p0+Vector2(dir_x*reach*.45,-reach*.42),
+						p0+Vector2(dir_x*reach,-reach*.18)
+					])
+					for j in 2:
+						t.draw_line(curl_pts[j],curl_pts[j+1],Color(edge_col,(.55+.38*intensity)*(1.-j*.35)),(2.6+2.2*intensity)*(1.-j*.42),true)
+
+static func draw_crescent(canvas: CanvasItem,tex: Texture2D,center: Vector2,radius: float,angle: float,stretch: Vector2,alpha: float,tint: Color):
+	if alpha<=.01 or not tex:return
+	canvas.draw_set_transform(center,angle,stretch)
+	var size=Vector2(radius*2.2,radius*1.1)
+	canvas.draw_texture_rect(tex,Rect2(-size*.5,size),false,Color(tint,alpha))
+	canvas.draw_set_transform(Vector2.ZERO)
 
 static func lightning_points(start: Vector2,end: Vector2,seed_val: float,jitter: float,segments:=8):
 	var pts=PackedVector2Array()
@@ -161,54 +165,55 @@ static func lightning_points(start: Vector2,end: Vector2,seed_val: float,jitter:
 		pts.append(p)
 	return pts
 
-static func draw_bolt(t,pts: PackedVector2Array,alpha: float,tint: Color,width:=3.0):
+static func draw_bolt(t,pts: PackedVector2Array,alpha: float,tint: Color,width:=2.0):
 	if alpha<=.01 or pts.size()<2:return
-	var outer=Color(tint,alpha*.32)
-	var mid=Color(tint.lerp(t.CREAM,.35),alpha*.82)
-	var core=Color(t.CREAM,alpha)
+	var outer=Color(tint,alpha*.26)
+	var mid=Color(tint.lerp(Color("e8feff"),.45),alpha*.78)
+	var core=Color(Color.WHITE,alpha)
 	for i in pts.size()-1:
-		t.draw_line(pts[i],pts[i+1],outer,width*3.6,true)
-		t.draw_line(pts[i],pts[i+1],mid,width*1.6,true)
-		t.draw_line(pts[i],pts[i+1],core,maxf(1.,width*.65),true)
+		t.draw_line(pts[i],pts[i+1],outer,width*3.2,true)
+		t.draw_line(pts[i],pts[i+1],mid,width*1.3,true)
+		t.draw_line(pts[i],pts[i+1],core,maxf(.9,width*.55),true)
 
 static func draw_ring(t,center: Vector2,radius: float,thickness: float,alpha: float,tint: Color,aspect:=0.42):
 	if alpha<=.01 or radius<=2.:return
-	var segs=40
+	var segs=44
 	var prev=center+Vector2(radius,0.)
 	var col=Color(tint,alpha)
-	var hi=Color(t.CREAM,alpha*.75)
+	var hi=Color(Color("e8feff"),alpha*.72)
 	for i in range(1,segs+1):
 		var ang=TAU*float(i)/float(segs)
 		var next=center+Vector2(cos(ang)*radius,sin(ang)*radius*aspect)
 		t.draw_line(prev,next,col,thickness,true)
-		if thickness>2.5:
-			t.draw_line(prev,next,hi,thickness*.35,true)
+		if thickness>2.:
+			t.draw_line(prev,next,hi,thickness*.32,true)
 		prev=next
 
-static func draw_rays(t,center: Vector2,age: float,tier: int,heat: float):
+static func draw_rays(canvas: CanvasItem,glow_tex: Texture2D,center: Vector2,age: float,tier: int,heat: float):
 	if tier<=0 and heat<.2:return
 	var dur=.42+.18*float(tier)
 	if age<0. or age>=dur:return
 	var u=age/dur
-	var fade=pow(1.-u,1.65)
-	var count=8+tier*3
-	if heat>=.92:count=16
-	var spin=age*(.55+.45*heat)
-	var length=lerpf(95.,360.+90.*heat,1.-pow(1.-u,3.))
-	var spread=.055+.035*heat
-	var base_tint=Color("5ef2ff").lerp(t.GOLD,.42)
+	var fade=pow(1.-u,1.8)
+	var count=8+tier*2
+	if heat>=.92:count=14
+	var spin=age*(.38+.32*heat)
+	var length=lerpf(90.,320.+80.*heat,1.-pow(1.-u,3.))
+	var spread=.026+.018*heat
+	var base_tint=Color("58eef2").lerp(Color("ffd980"),.35)
 	for i in count:
 		var ang=spin+TAU*float(i)/float(count)
-		var len_i=length*(.72 if i%2 else 1.08)
+		var len_i=length*(.66 if i%2 else 1.05)
 		var dir=Vector2(cos(ang),sin(ang))
 		var side=Vector2(-dir.y,dir.x)
-		var p1=center+dir*18.
+		var p1=center+dir*20.
 		var p2=center+dir*len_i+side*(len_i*spread)
 		var p3=center+dir*len_i-side*(len_i*spread)
-		var alpha=(.11+.14*heat+.04*float(tier))*fade*(.65 if i%2 else 1.)
-		t.draw_colored_polygon(PackedVector2Array([p1,p2,p3]),Color(base_tint,alpha))
-	# Central flare star.
-	t.glint(center,(26.+28.*heat+10.*float(tier))*fade,Color(t.CREAM,fade*.85))
+		var alpha=(.06+.09*heat+.03*float(tier))*fade*(.55 if i%2 else 1.)
+		canvas.draw_colored_polygon(PackedVector2Array([p1,p2,p3]),Color(base_tint,alpha))
+	if glow_tex:
+		var gs=(96.+110.*heat+28.*float(tier))*fade
+		canvas.draw_texture_rect(glow_tex,Rect2(center-Vector2.ONE*gs*.5,Vector2.ONE*gs),false,Color(Color("e8feff"),fade*.75))
 
 static func draw_arc(t,a: Vector2,b: Vector2,clock: float,heat: float,tint: Color):
 	if heat<.18:return
@@ -270,20 +275,20 @@ static func total(t,text,age,tier,heat:=0.0,aftershock_age:=-9.0):
 		if tier>0:
 			sparks(t,CENTER+Vector2(side*minf(158.,width*fit*.5),0),a,t.GOLD,4+tier*3+int(h*4.),38.+tier*11.+h*16.)
 	var x=-width*.5-2.
-	# Chromatic split for heavy hits (tier >= 2 or high heat).
-	if (tier>=2 or h>=.55) and a<.18:
-		var split=(1.-a/.18)*(4.+5.5*h)
-		var alpha=(1.-a/.18)*(.45+.3*h)
+	# Refined chromatic split for heavy hits (tier >= 2 or high heat).
+	if (tier>=2 or h>=.55) and a<.16:
+		var split=(1.-a/.16)*(2.2+2.3*h)
+		var alpha=(1.-a/.16)*(.42+.28*h)
 		t.xform(pos+Vector2(-split,0),tilt,scale)
 		t.label(text,x,0,width+4,62,Color("3ef2ff",alpha),t.NUM)
 		t.xform(pos+Vector2(split,0),tilt,scale)
 		t.label(text,x,0,width+4,62,Color("ffd274",alpha),t.NUM)
 	if aftershock_age>=0. and aftershock_age<.14:
-		var s2=(1.-aftershock_age/.14)*5.
+		var s2=(1.-aftershock_age/.14)*3.5
 		t.xform(pos+Vector2(-s2,0),tilt,scale)
-		t.label(text,x,0,width+4,62,Color("4ef4ff",(1.-aftershock_age/.14)*.6),t.NUM)
+		t.label(text,x,0,width+4,62,Color("4ef4ff",(1.-aftershock_age/.14)*.55),t.NUM)
 		t.xform(pos+Vector2(s2,0),tilt,scale)
-		t.label(text,x,0,width+4,62,Color("ffe088",(1.-aftershock_age/.14)*.6),t.NUM)
+		t.label(text,x,0,width+4,62,Color("ffe088",(1.-aftershock_age/.14)*.55),t.NUM)
 	t.xform(pos,tilt,scale)
 	t.label(text,x,5,width+4,62,t.INK,t.NUM)
 	t.label(text,x,2,width+4,62,Color("1c6c7d").lerp(Color("a87424"),.5+h*.25),t.NUM)

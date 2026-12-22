@@ -36,6 +36,8 @@ var smoke = false
 var script_index = 0
 var deck_count = 0
 var hovered = -1
+var hover_zone = ""
+var keyboard_focus = false
 var menu_open = false
 var commands=[]
 var last_action_state=[]
@@ -54,9 +56,16 @@ var resting = false
 var particles = []
 var rings = []
 var bolts = []
+var crescents = []
+var shockwaves = []
 var shake_trauma = 0.0
+var shake_pos = Vector2.ZERO
+var shake_vel = Vector2.ZERO
 var flash_alpha = 0.0
 var flash_color = Color.WHITE
+var vignette_level = 0.0
+var bloom_level = 0.0
+var bloom_tint = Vector3(0.75, 0.96, 1.0)
 var score_heat = 0.0
 var target_heat = 0.0
 var peak_heat = 0.0
@@ -92,6 +101,7 @@ func _ready():
 		action.pressed.connect(table_action.bind(i))
 		commands.append(action)
 		add_child(action)
+	setup_vfx_overlays(draw_vfx_add)
 	add_child(pages)
 	var options = OS.get_cmdline_user_args()
 	demo = rules.dev() and "--demo" in options
@@ -358,8 +368,14 @@ func clear_vfx():
 	particles.clear()
 	rings.clear()
 	bolts.clear()
+	crescents.clear()
+	shockwaves.clear()
 	shake_trauma=0.
+	shake_pos=Vector2.ZERO
+	shake_vel=Vector2.ZERO
 	flash_alpha=0.
+	vignette_level=0.
+	bloom_level=0.
 	score_heat=0.
 	target_heat=0.
 	peak_heat=0.
@@ -382,6 +398,10 @@ func clear_vfx():
 		ocean.set_shader_parameter("heat",0.)
 		ocean.set_shader_parameter("mult_scale",0.)
 		ocean.set_shader_parameter("flash",0.)
+	if shock_rect:
+		shock_rect.visible=false
+	if vfx_add:
+		vfx_add.queue_redraw()
 
 func finish():
 	var kept={}
@@ -447,10 +467,42 @@ func add_shake(amount: float):
 		shake_trauma=minf(1.0,shake_trauma+amount)
 		max_observed_trauma=maxf(max_observed_trauma,shake_trauma)
 
+func punch_camera(impulse: Vector2,trauma:=0.0):
+	if prefs.calm:return
+	shake_vel+=impulse
+	if trauma>0.:add_shake(trauma)
+
 func add_flash(alpha: float,color: Color):
 	if not prefs.calm:
 		flash_alpha=maxf(flash_alpha,alpha)
 		flash_color=color
+		bloom_level=maxf(bloom_level,minf(.72,alpha*1.65))
+		bloom_tint=Vector3(color.r,color.g,color.b)
+
+func spawn_shockwave(center: Vector2,force: float,duration:=0.42,aberration:=0.004):
+	if prefs.calm:return
+	if shockwaves.size()>=2:
+		shockwaves.remove_at(0)
+	shockwaves.append({
+		"center":Vector2(center.x/540.,center.y/960.),
+		"age":0.,
+		"dur":duration,
+		"force":force,
+		"aberration":aberration,
+		"thick":.065
+	})
+
+func spawn_crescent(center: Vector2,max_radius: float,angle: float,duration: float,tint: Color,stretch:=Vector2(1.15,.68)):
+	if prefs.calm:return
+	crescents.append({
+		"center":center,
+		"max_r":max_radius,
+		"angle":angle,
+		"stretch":stretch,
+		"age":0.,
+		"dur":duration,
+		"tint":tint
+	})
 
 func push_particle(p: Dictionary):
 	if particles.size()>=MAX_PARTICLES:
@@ -512,15 +564,14 @@ func spawn_bolt(start: Vector2,end: Vector2,tint: Color,duration:=0.24,width:=3.
 func spawn_wave_splash(origin: Vector2,count: int,speed: float,tint: Color,size_scale:=1.0):
 	if prefs.calm:return
 	for i in count:
-		# Split mostly left & right upward like breaking twin wave wings.
 		var side=-1. if i%2==0 else 1.
-		var ang=-PI*.5+side*(.28+.92*fx_rand())
-		var spd=speed*(.48+.88*fx_rand())
-		var is_foam=i%3!=0
-		var sz=(3.2+5.2*fx_rand() if is_foam else 2.2+3.0*fx_rand())*clampf(size_scale,.7,2.1)
-		var life=.38+.44*fx_rand()
+		var ang=-PI*.5+side*(.26+.95*fx_rand())
+		var spd=speed*(.48+.92*fx_rand())
+		var is_mote=i%4==0
+		var sz=(5.5+6.5*fx_rand() if is_mote else 7.0+8.5*fx_rand())*clampf(size_scale,.7,1.9)
+		var life=.34+.42*fx_rand()
 		push_particle({
-			"kind":"foam" if is_foam else "droplet",
+			"kind":"mote" if is_mote else "droplet",
 			"p":origin+Vector2(side*(6.+22.*fx_rand()),(fx_rand()-.5)*14.),
 			"v":Vector2(cos(ang),sin(ang))*spd,
 			"life":life,
@@ -528,27 +579,27 @@ func spawn_wave_splash(origin: Vector2,count: int,speed: float,tint: Color,size_
 			"size":sz,
 			"rot":0.,
 			"spin":0.,
-			"tint":tint.lerp(Color("ecfeff"),.45+.45*fx_rand())
+			"tint":tint.lerp(Color("e8feff"),.4+.45*fx_rand())
 		})
 
 func spawn_spray(dt: float,heat: float,m_scale: float):
 	var power=clampf(maxf(heat,m_scale*.85),0.,1.)
-	if prefs.calm or power<=.08:return
-	var rate=lerpf(6.,50.,clampf((power-.08)/.92,0.,1.))
+	if prefs.calm or power<=.10:return
+	var rate=lerpf(5.,38.,clampf((power-.10)/.90,0.,1.))
 	spray_accum+=dt*rate
 	var cap=0
-	while spray_accum>=1. and cap<8:
+	while spray_accum>=1. and cap<6:
 		spray_accum-=1.
 		cap+=1
-		var is_foam=fx_rand()<.68
-		var col=Color("58eef2").lerp(Color("ecfeff"),.35+.65*fx_rand())
-		if power>.58 and fx_rand()<.28:col=GOLD.lerp(Color("ecfeff"),.55)
-		var sz=(2.0+7.5*maxf(m_scale,power*.8)*(.55+.65*fx_rand())) if is_foam else (1.8+2.6*power)
+		var is_mote=fx_rand()<.42
+		var col=Color("4eeef2").lerp(Color("e8feff"),.35+.65*fx_rand())
+		if power>.60 and fx_rand()<.25:col=GOLD.lerp(Color("e8feff"),.5)
+		var sz=(4.5+9.0*maxf(m_scale,power*.8)*(.6+.5*fx_rand())) if is_mote else (6.0+8.0*power)
 		push_particle({
-			"kind":"foam" if is_foam else "droplet",
-			"p":Vector2(24.+fx_rand()*492.,444.+fx_rand()*18.),
-			"v":Vector2((fx_rand()-.5)*(45.+95.*power),-(55.+145.*power+fx_rand()*70.)),
-			"life":.42+.58*fx_rand(),
+			"kind":"mote" if is_mote else "droplet",
+			"p":Vector2(24.+fx_rand()*492.,440.+fx_rand()*16.),
+			"v":Vector2((fx_rand()-.5)*(40.+90.*power),-(60.+135.*power+fx_rand()*65.)),
+			"life":.42+.52*fx_rand(),
 			"age":0.,
 			"size":sz,
 			"rot":0.,
@@ -561,40 +612,46 @@ func trigger_milestone(level: int):
 	milestone_level=level
 	if not prefs.calm:
 		var tint=Color("5ef2ff") if level<=2 else (GOLD if level==3 else Color("ecfeff"))
-		spawn_ring(Impact.CENTER,160.+55.*level,.32+.07*level,tint,3.4+level*1.1,.38)
-		spawn_wave_splash(Impact.CENTER,10+level*6,150.+45.*level,tint,.95+.25*level)
+		spawn_ring(Impact.CENTER,160.+55.*level,.34+.06*level,tint,2.8+level*.9,.38)
+		spawn_wave_splash(Impact.CENTER,10+level*5,165.+45.*level,tint,.92+.22*level)
+		spawn_crescent(Impact.CENTER+Vector2(-24,-6),78.+28.*level,-.42,.34,tint)
+		spawn_crescent(Impact.CENTER+Vector2(24,-6),78.+28.*level,.42,.34,tint)
 		if level>=2:
-			add_shake(.16+.08*level)
-			add_flash(.12+.06*level,Color("c8fbff").lerp(tint,.35))
-			spawn_bolt(Vector2(140.+fx_rand()*260.,70.),Impact.CENTER+Vector2((fx_rand()-.5)*140.,-10.),Color("70f4ff"),.22,2.8)
+			punch_camera(Vector2(0,90.+45.*level),.16+.08*level)
+			add_flash(.12+.05*level,Color("c8fbff").lerp(tint,.35))
+			spawn_shockwave(Impact.CENTER,.018+.008*level,.38,.003)
+			spawn_bolt(Vector2(140.+fx_rand()*260.,70.),Impact.CENTER+Vector2((fx_rand()-.5)*140.,-10.),Color("70f4ff"),.20,1.9)
 		if level>=3:
 			spawn_burst(Impact.CENTER,14,220.,Color("8af6ff"),"shard")
-			spawn_bolt(Vector2(80.+fx_rand()*380.,68.),Impact.CENTER+Vector2((fx_rand()-.5)*180.,20.),GOLD,.28,3.6)
+			spawn_bolt(Vector2(80.+fx_rand()*380.,68.),Impact.CENTER+Vector2((fx_rand()-.5)*180.,20.),GOLD,.26,2.4)
 	fx.milestone(level)
 
 func trigger_crest_explosion(tier: int,heat: float):
 	if prefs.calm:return
 	var h=clampf(heat,0.,1.)
-	var s_scale=.9+maxf(wave_mult_scale,h)*.95
+	var s_scale=.9+maxf(wave_mult_scale,h)*.85
 	var tint=Color("62f4ff").lerp(GOLD,smoothstep(.55,1.,h)*.35)
 	if tier<=0 and h<.2:
-		spawn_wave_splash(Impact.CENTER,10,125.,Color("7ef6ff"),.8)
+		spawn_wave_splash(Impact.CENTER,10,130.,Color("7ef6ff"),.8)
 		return
-	add_shake(.22+.18*tier+.24*h)
-	add_flash(.14+.13*tier+.18*h,Color("e6fcff").lerp(tint,.35))
-	spawn_ring(Impact.CENTER,230.+55.*tier,.38+.08*tier,tint,4.5+tier*1.5,.40)
-	spawn_wave_splash(Impact.CENTER,18+tier*10+int(h*14.),215.+55.*tier,tint,s_scale)
+	punch_camera(Vector2(0,180.+110.*tier+90.*h),.22+.18*tier+.24*h)
+	add_flash(.12+.10*tier+.14*h,Color("e6fcff").lerp(tint,.35))
+	spawn_shockwave(Impact.CENTER,.020+.014*tier+.016*h,.44+.06*tier,.003+.002*tier)
+	spawn_ring(Impact.CENTER,230.+55.*tier,.38+.08*tier,tint,3.6+tier*1.1,.40)
+	spawn_crescent(Impact.CENTER+Vector2(-28,-4),110.+34.*tier,-.38,.36+.05*tier,tint)
+	spawn_crescent(Impact.CENTER+Vector2(28,-4),110.+34.*tier,.38,.36+.05*tier,tint)
+	spawn_wave_splash(Impact.CENTER,18+tier*8+int(h*12.),220.+55.*tier,tint,s_scale)
 	if tier>=1:
-		spawn_ring(Impact.CENTER,160.+40.*tier,.28+.06*tier,Color("ecfeff"),3.2+tier*.8,.48)
+		spawn_ring(Impact.CENTER,160.+40.*tier,.28+.06*tier,Color("ecfeff"),2.4+tier*.6,.48)
 		spawn_burst(Impact.CENTER,8+tier*6,210.+30.*tier,GOLD,"shard")
 	if tier>=2 or h>=.55:
 		thunder_at=time
-		spawn_bolt(Vector2(110.+fx_rand()*100.,66.),Impact.CENTER+Vector2(-90.,-8.),Color("68f0ff"),.28,3.4)
-		spawn_bolt(Vector2(330.+fx_rand()*100.,66.),Impact.CENTER+Vector2(90.,-8.),GOLD,.26,3.1)
-		spawn_ring(Impact.CENTER,310.+50.*tier,.54,Color("7ef4ff"),3.2,.32)
+		spawn_bolt(Vector2(110.+fx_rand()*100.,66.),Impact.CENTER+Vector2(-90.,-8.),Color("68f0ff"),.26,2.2)
+		spawn_bolt(Vector2(330.+fx_rand()*100.,66.),Impact.CENTER+Vector2(90.,-8.),GOLD,.24,2.0)
+		spawn_ring(Impact.CENTER,310.+50.*tier,.52,Color("7ef4ff"),2.4,.32)
 	if tier>=3 or h>=.88:
 		hitstop_until=time+.045
-		spawn_bolt(Vector2(270.,65.),Impact.CENTER,CREAM,.34,4.2)
+		spawn_bolt(Vector2(270.,65.),Impact.CENTER,Color("e8feff"),.32,2.8)
 		spawn_burst(Impact.CENTER,24,310.,Color("6ceeff"),"shard")
 
 func trigger_aftershock():
@@ -602,13 +659,16 @@ func trigger_aftershock():
 	aftershock_time=time
 	fx.aftershock()
 	if prefs.calm:return
-	add_shake(.52)
-	add_flash(.34,Color("9ef8ff"))
-	spawn_ring(Impact.CENTER,360.,.48,Color("5ef0ff"),6.,.38)
-	spawn_ring(Impact.CENTER,260.,.34,GOLD,4.2,.52)
-	spawn_bolt(Vector2(64.+fx_rand()*80.,68.),Impact.CENTER+Vector2(-120.,10.),Color("70f4ff"),.28,3.6)
-	spawn_bolt(Vector2(396.+fx_rand()*80.,68.),Impact.CENTER+Vector2(120.,10.),GOLD,.28,3.6)
-	spawn_wave_splash(Impact.CENTER,28,340.,Color("9ef8ff"),1.8)
+	punch_camera(Vector2(0,-290.),.48)
+	add_flash(.28,Color("9ef8ff"))
+	spawn_shockwave(Impact.CENTER,.052,.48,.006)
+	spawn_ring(Impact.CENTER,360.,.48,Color("5ef0ff"),4.6,.38)
+	spawn_ring(Impact.CENTER,260.,.34,GOLD,3.2,.52)
+	spawn_crescent(Impact.CENTER+Vector2(-38,6),185.,-.48,.42,Color("6cf4ff"),Vector2(1.25,.72))
+	spawn_crescent(Impact.CENTER+Vector2(38,6),185.,.48,.42,GOLD,Vector2(1.25,.72))
+	spawn_bolt(Vector2(64.+fx_rand()*80.,68.),Impact.CENTER+Vector2(-120.,10.),Color("70f4ff"),.26,2.4)
+	spawn_bolt(Vector2(396.+fx_rand()*80.,68.),Impact.CENTER+Vector2(120.,10.),GOLD,.26,2.4)
+	spawn_wave_splash(Impact.CENTER,24,340.,Color("9ef8ff"),1.5)
 	spawn_burst(Impact.CENTER,16,290.,GOLD,"shard")
 
 func build_beats(steps):
@@ -646,9 +706,10 @@ func strike():
 	if thunder_at<0. and ratio>=4.:
 		thunder_at=time
 		fx.thunder(1.0+clampf(log(ratio)/log(100.),0.,.6))
-		add_shake(.22)
-		add_flash(.18,Color("a4ecff"))
-		spawn_bolt(Vector2(210.+fx_rand()*120.,66.),Vector2(270.,285.),Color("70f2ff"),.26,3.4)
+		punch_camera(Vector2(0,115.),.22)
+		add_flash(.16,Color("a4ecff"))
+		spawn_shockwave(Impact.CENTER,.022,.36,.003)
+		spawn_bolt(Vector2(210.+fx_rand()*120.,66.),Vector2(270.,285.),Color("70f2ff"),.24,2.2)
 	var gear=src and src in g.items
 	var special=beat.name in ["五件齐鸣","破浪","雷鸣炮","乘风"]
 	if id!=null and cards.has(int(id)):
@@ -678,12 +739,14 @@ func strike():
 	elif id==null:wait=.158
 	if rapid and step_index>0 and not special:wait=.081
 	if surge>=1.5:
-		add_shake(minf(.32,.10+log(surge)*.10))
-		spawn_ring(Impact.CENTER,150.+50.*maxf(score_heat,wave_mult_scale),.28,Color("68f4ff"),3.2,.44)
+		punch_camera(Vector2(0,minf(150.,45.+log(surge)*48.)),minf(.32,.10+log(surge)*.10))
+		spawn_ring(Impact.CENTER,150.+50.*maxf(score_heat,wave_mult_scale),.28,Color("68f4ff"),2.8,.44)
+		spawn_crescent(Impact.CENTER+Vector2(0,-4),85.+45.*wave_mult_scale,0.,.26,Color("68f4ff"),Vector2(1.1,.6))
 		spawn_wave_splash(Impact.CENTER,10+int(maxf(score_heat,wave_mult_scale)*10.),175.+50.*wave_mult_scale,Color("7ef6ff"),.95+.65*wave_mult_scale)
 		if surge>=2. and not rapid:
 			wait+=.045
 			if not prefs.calm:
+				spawn_shockwave(Impact.CENTER,.018,.30,.003)
 				hitstop_until=time+.035
 				wait+=.035
 	fx.pulse(beat,step_index,rapid,surge)
@@ -720,7 +783,7 @@ func advance_score():
 			var u=clampf((time-since)/.297,0.,1.)
 			var comet=Vector2(270,449).bezier_interpolate(Vector2(38,361),Vector2(38,361),Vector2(68,183),u)
 			if u<.95 and fx_rand()<.65:
-				push_particle({"kind":"foam","p":comet,"v":Vector2((fx_rand()-.5)*40.,(fx_rand()-.5)*40.),"life":.28,"age":0.,"size":2.6+2.6*peak_heat,"rot":0.,"spin":0.,"tint":Color("7ef6ff").lerp(GOLD,.45)})
+				push_particle({"kind":"mote","p":comet,"v":Vector2((fx_rand()-.5)*40.,(fx_rand()-.5)*40.),"life":.28,"age":0.,"size":8.+6.*peak_heat,"rot":0.,"spin":0.,"tint":Color("7ef6ff").lerp(GOLD,.45)})
 		if not banked and time-since>=Impact.BANK:
 			banked=true
 			fx.deposit(result_tier)
@@ -776,16 +839,7 @@ func _process(delta):
 	refresh_actions()
 	time+=delta
 	var dt=minf(delta,.033)
-	var preview_heat=0.0
-	var preview_ms=0.0
-	if phase=="idle" and preview and not preview.err and not menu_open:
-		var pm=float(preview.steps[-1].b) if not preview.steps.is_empty() else 1.
-		var pinfo=heat_info(preview.points,pm,g.score+preview.points,g.goal)
-		preview_heat=pinfo.heat
-		preview_ms=pinfo.mult_scale
-		target_heat=preview_heat
-		target_mult_scale=preview_ms
-	elif phase=="idle":
+	if phase=="idle":
 		target_heat=0.0
 		target_mult_scale=0.0
 	score_heat=lerpf(score_heat,target_heat,1.-exp(-7.*delta))
@@ -793,18 +847,20 @@ func _process(delta):
 	max_observed_heat=maxf(max_observed_heat,score_heat)
 	wave_energy=lerpf(wave_energy,wave_target,1.-exp(-5.*delta))
 	fx.wave_mix(maxf(wave_energy,maxf(score_heat,wave_mult_scale)*.55),phase!="idle")
-	var vfx_active=not particles.is_empty() or not rings.is_empty() or not bolts.is_empty() or shake_trauma>.005 or flash_alpha>.005 or score_heat>.015 or wave_mult_scale>.015
-	var settled=phase=="idle" and time-last_input>2.5 and preview_heat<=.01 and preview_ms<=.01 and not vfx_active
+	var vfx_active=not particles.is_empty() or not rings.is_empty() or not bolts.is_empty() or not crescents.is_empty() or not shockwaves.is_empty() or shake_trauma>.005 or shake_pos.length_squared()>.04 or flash_alpha>.005 or bloom_level>.005 or vignette_level>.005 or score_heat>.015 or wave_mult_scale>.015
+	var settled=phase=="idle" and time-last_input>2.5 and not vfx_active
 	if not demo and (menu_open or settled) and wave_energy<.015:
 		if not resting:
 			resting=true
 			apply_shake(Vector2.ZERO)
+			if shock_rect:shock_rect.visible=false
 			queue_redraw()
+			if vfx_add:vfx_add.queue_redraw()
 		return
 	resting=false
 	var sim_dt=dt*(.12 if time<hitstop_until and not prefs.calm else 1.0)
 	display_clock+=sim_dt
-	# Update particles, rings, bolts.
+	# Update particles, rings, bolts, crescents, shockwaves.
 	var i=particles.size()-1
 	while i>=0:
 		var pt=particles[i]
@@ -812,13 +868,13 @@ func _process(delta):
 		if pt.age>=pt.life:
 			particles.remove_at(i)
 		else:
-			if pt.kind=="foam":
-				pt.v.y+=240.*sim_dt
-				pt.v*=exp(-1.7*sim_dt)
+			if pt.kind=="mote":
+				pt.v.y+=90.*sim_dt
+				pt.v*=exp(-2.2*sim_dt)
 				pt.p+=pt.v*sim_dt
 			elif pt.kind=="droplet":
 				pt.v.y+=360.*sim_dt
-				pt.v*=exp(-.9*sim_dt)
+				pt.v*=exp(-.85*sim_dt)
 				pt.p+=pt.v*sim_dt
 			elif pt.kind=="shard":
 				pt.v.y+=320.*sim_dt
@@ -840,16 +896,35 @@ func _process(delta):
 		bolts[i].age+=dt
 		if bolts[i].age>=bolts[i].dur:bolts.remove_at(i)
 		i-=1
-	if not prefs.calm and not menu_open:
-		var emit_h=preview_heat*.72 if phase=="idle" else (score_heat if phase in ["score","windup","crest"] else score_heat*.45)
-		var emit_ms=preview_ms*.72 if phase=="idle" else (wave_mult_scale if phase in ["score","windup","crest"] else wave_mult_scale*.45)
-		spawn_spray(dt,emit_h,emit_ms)
+	i=crescents.size()-1
+	while i>=0:
+		crescents[i].age+=dt
+		if crescents[i].age>=crescents[i].dur:crescents.remove_at(i)
+		i-=1
+	i=shockwaves.size()-1
+	while i>=0:
+		shockwaves[i].age+=dt
+		if shockwaves[i].age>=shockwaves[i].dur:shockwaves.remove_at(i)
+		i-=1
+	if not prefs.calm and not menu_open and phase in ["score","windup","crest"]:
+		spawn_spray(dt,score_heat,wave_mult_scale)
+	# Critically-damped spring camera impulse + subtle micro-tremor.
+	var spring_acc=-shake_pos*460.-shake_vel*24.
+	shake_vel+=spring_acc*dt
+	shake_pos+=shake_vel*dt
+	if shake_pos.length_squared()<.02 and shake_vel.length_squared()<1.:
+		shake_pos=Vector2.ZERO
+		shake_vel=Vector2.ZERO
 	shake_trauma=maxf(0.,shake_trauma-dt*(2.1 if phase=="crest" else 2.6))
-	flash_alpha=maxf(0.,flash_alpha-dt*3.2)
+	flash_alpha=maxf(0.,flash_alpha-dt*3.4)
+	bloom_level=maxf(0.,bloom_level-dt*3.2)
+	var target_vig=(.16+.08*result_tier) if (phase=="windup" and not prefs.calm and not menu_open) else ((.12*score_heat) if (phase=="crest" and not prefs.calm and not menu_open) else 0.)
+	vignette_level=lerpf(vignette_level,target_vig,1.-exp(-9.*dt))
+	if vignette_level<.005 and target_vig==0.:vignette_level=0.
 	var offset=Vector2.ZERO
-	if not prefs.calm and shake_trauma>.001:
-		var amp=shake_trauma*shake_trauma*13.
-		offset=Vector2(sin(time*79.1)+cos(time*47.3)*.5,cos(time*91.7)+sin(time*53.1)*.5)*amp*.68
+	if not prefs.calm and (shake_trauma>.001 or shake_pos!=Vector2.ZERO):
+		var tremor=shake_trauma*shake_trauma*5.5
+		offset=shake_pos+Vector2(sin(time*83.7),cos(time*97.3))*tremor
 	apply_shake(offset)
 	for id in cards:
 		var c=cards[id]
@@ -862,9 +937,10 @@ func _process(delta):
 			fx.slide(.91+float(layout.find(id))*.037,-17.)
 	advance_score()
 	var t=display_clock*motion
-	var sea_energy=wave_energy if not prefs.calm else 0.0
-	var sea_heat=score_heat if not prefs.calm else 0.0
-	var sea_ms=wave_mult_scale if not prefs.calm else 0.0
+	var scoring_now=phase in ["score","windup","crest","collect"]
+	var sea_energy=wave_energy if not prefs.calm and scoring_now else 0.0
+	var sea_heat=score_heat if not prefs.calm and scoring_now else 0.0
+	var sea_ms=wave_mult_scale if not prefs.calm and scoring_now else 0.0
 	var roll=2.0+(sea_energy+maxf(sea_heat,sea_ms)*.5)*6.5
 	var shock=exp(-10.*(time-thunder_at))
 	ship.position=Vector2(16+sin(t*1.22)*roll,63+sin(t*2.1)*roll-sea_energy*6.-shock*8.)+shake_offset
@@ -890,6 +966,38 @@ func _process(delta):
 	surf.set_shader_parameter("mult_scale",sea_ms)
 	surf.set_shader_parameter("flash",flash_alpha if not prefs.calm else 0.)
 	surf.set_shader_parameter("windup",wind)
+	if shock_rect and shock_mat:
+		var show_shock=not prefs.calm and not menu_open and (not shockwaves.is_empty() or vignette_level>.005 or bloom_level>.005)
+		shock_rect.visible=show_shock
+		if show_shock:
+			shock_mat.set_shader_parameter("vignette",vignette_level)
+			shock_mat.set_shader_parameter("bloom",bloom_level)
+			shock_mat.set_shader_parameter("bloom_tint",bloom_tint)
+			var w1_r=0.0
+			var w1_f=0.0
+			var w2_r=0.0
+			var w2_f=0.0
+			var ab=0.0
+			if shockwaves.size()>=1:
+				var s1=shockwaves[0]
+				var u1=clampf(s1.age/s1.dur,0.,1.)
+				w1_r=lerpf(.02,.88,1.-pow(1.-u1,2.6))
+				w1_f=s1.force*pow(1.-u1,1.6)
+				ab=maxf(ab,s1.aberration*(1.-u1))
+				shock_mat.set_shader_parameter("center",s1.center)
+				shock_mat.set_shader_parameter("wave1_thick",s1.thick*(.65+.6*(1.-u1)))
+			if shockwaves.size()>=2:
+				var s2=shockwaves[1]
+				var u2=clampf(s2.age/s2.dur,0.,1.)
+				w2_r=lerpf(.02,.82,1.-pow(1.-u2,2.4))
+				w2_f=s2.force*pow(1.-u2,1.6)
+				ab=maxf(ab,s2.aberration*(1.-u2))
+				shock_mat.set_shader_parameter("wave2_thick",s2.thick*(.65+.6*(1.-u2)))
+			shock_mat.set_shader_parameter("wave1_r",w1_r)
+			shock_mat.set_shader_parameter("wave1_force",w1_f)
+			shock_mat.set_shader_parameter("wave2_r",w2_r)
+			shock_mat.set_shader_parameter("wave2_force",w2_f)
+			shock_mat.set_shader_parameter("aberration",ab)
 	if demo and script_index<queued_demo.size() and time>=queued_demo[script_index][0]:
 		var ev=queued_demo[script_index]
 		script_index+=1
@@ -898,6 +1006,7 @@ func _process(delta):
 			"boost":flip_boost()
 			_:submit(ev[1])
 	queue_redraw()
+	if vfx_add:vfx_add.queue_redraw()
 
 func gear_texture(key):
 	return gear_stamp(key,int(meta.quality[key]))
@@ -913,8 +1022,9 @@ func _draw():
 	normal()
 	draw_top()
 	draw_tools()
-	var active_heat=score_heat if not prefs.calm else 0.0
-	var active_ms=wave_mult_scale if not prefs.calm else 0.0
+	var scoring_wave=phase in ["score","windup","crest","collect"]
+	var active_heat=score_heat if not prefs.calm and scoring_wave else 0.0
+	var active_ms=wave_mult_scale if not prefs.calm and scoring_wave else 0.0
 	if (active_heat>.05 or active_ms>.05) and not menu_open:
 		Impact.wave_crests(self,SCORE_BAND,display_clock,active_heat,active_ms)
 	if phase=="score" and beat:
@@ -933,55 +1043,73 @@ func _draw():
 			var u=clampf(rg.age/rg.dur,0.,1.)
 			var radius=lerpf(14.,rg.max_r,1.-pow(1.-u,3.))
 			Impact.draw_ring(self,rg.center,radius,rg.thickness*(1.-u*.65),pow(1.-u,1.5),rg.tint,rg.aspect)
-		if phase in ["crest","collect"]:
-			Impact.draw_rays(self,Impact.CENTER,time-digits_time,result_tier,maxf(peak_heat,active_heat))
 	draw_score()
 	draw_deck()
 	if phase=="collect":
 		Impact.wake(self,Vector2(270,449),Vector2(68,183),Vector2(38,361),(time-since)/.297,GOLD,1.+peak_heat*.85)
-	if not prefs.calm:
-		for bl in bolts:
-			var alpha=pow(1.-clampf(bl.age/bl.dur,0.,1.),1.4)
-			Impact.draw_bolt(self,bl.pts,alpha,bl.tint,bl.width)
-			for sub in bl.subs:
-				Impact.draw_bolt(self,sub,alpha*.75,bl.tint,bl.width*.6)
-		draw_particles()
-		if flash_alpha>.005:
-			draw_set_transform(Vector2.ZERO)
-			draw_rect(Rect2(-24,-24,588,1008),Color(flash_color,flash_alpha))
-			normal()
 	if time<notice_until and not menu_open:
 		box(Rect2(51,551,438,46),INK,GOLD)
 		label(tooltip,60,573,420,17,GOLD)
 
-func draw_particles():
+# Additive glow overlay layer for luminous waves, crescents, soft rays, droplets and fine arcs.
+func draw_vfx_add():
+	if not g or prefs.calm or menu_open or not vfx_add:return
+	var glow_t=vfx_tex("glow")
+	var drop_t=vfx_tex("drop")
+	var cres_t=vfx_tex("crescent")
+	vfx_add.draw_set_transform(shake_offset)
+	# Soft radial aura behind active gear icons.
+	for i in int(state.slots):
+		var key=g.items[i] if i<g.items.size() else ""
+		if not key:continue
+		var a=time-gear_time.get(key,-9.)
+		if a>=0. and a<.33:
+			var fade=1.-a/.33
+			var pos=gear_center(i)
+			var gs=78.+26.*(1.-fade)
+			vfx_add.draw_texture_rect(glow_t,Rect2(pos-Vector2.ONE*gs*.5,Vector2.ONE*gs),false,Color(gear_tone(key).lerp(CREAM,.35),.55*fade*fade))
+	if phase in ["crest","collect"]:
+		Impact.draw_rays(vfx_add,glow_t,Impact.CENTER,time-digits_time,result_tier,maxf(peak_heat,score_heat))
+	for cr in crescents:
+		var u=clampf(cr.age/cr.dur,0.,1.)
+		var r=lerpf(18.,cr.max_r,1.-pow(1.-u,2.8))
+		var alpha=pow(1.-u,1.5)*.92
+		Impact.draw_crescent(vfx_add,cres_t,cr.center+shake_offset,r,cr.angle,cr.stretch,alpha,cr.tint)
+	vfx_add.draw_set_transform(shake_offset)
+	for bl in bolts:
+		var alpha=pow(1.-clampf(bl.age/bl.dur,0.,1.),1.4)
+		Impact.draw_bolt(vfx_add,bl.pts,alpha,bl.tint,bl.width)
+		for sub in bl.subs:
+			Impact.draw_bolt(vfx_add,sub,alpha*.72,bl.tint,bl.width*.6)
 	for pt in particles:
 		var u=clampf(pt.age/pt.life,0.,1.)
 		var fade=1.-u*u
 		if fade<=.02:continue
-		var c=Color(pt.tint,fade)
-		if pt.kind=="foam":
-			var r=pt.size*(1.-u*.32)
-			draw_circle(pt.p,r,Color(Color("4eeef2"),fade*.30))
-			draw_circle(pt.p,r*.78,Color(pt.tint,fade*.76))
-			if r>3.0:
-				draw_circle(pt.p+Vector2(-r*.22,-r*.24),r*.30,Color(Color.WHITE,fade*.82))
+		if pt.kind=="mote":
+			vfx_add.draw_set_transform(shake_offset)
+			var s=pt.size*(1.-u*.38)
+			vfx_add.draw_texture_rect(glow_t,Rect2(pt.p-Vector2.ONE*s,Vector2.ONE*s*2.),false,Color(pt.tint,fade*.72))
 		elif pt.kind=="droplet":
 			var vel=pt.v.normalized() if pt.v.length_squared()>.01 else Vector2.UP
-			var tail=pt.size*(2.0+pt.v.length()*.026)*fade
-			draw_line(pt.p,pt.p-vel*tail,Color(Color("ecfeff").lerp(pt.tint,.35),fade*.85),maxf(1.4,pt.size*.7*fade),true)
-			draw_circle(pt.p,maxf(1.1,pt.size*.42*fade),Color(Color.WHITE,fade*.9))
+			var ang=vel.angle()
+			var w=pt.size*(1.1+minf(1.2,pt.v.length()*.003))
+			var h=pt.size*.55
+			vfx_add.draw_set_transform(pt.p+shake_offset,ang)
+			vfx_add.draw_texture_rect(drop_t,Rect2(-w*.6,-h*.5,w,h),false,Color(pt.tint,fade*.88))
 		elif pt.kind=="shard":
+			vfx_add.draw_set_transform(shake_offset)
 			var s=pt.size*(1.-u*.35)
 			var v0=pt.p+Vector2(0,-s*1.4).rotated(pt.rot)
-			var v1=pt.p+Vector2(s*.75,0).rotated(pt.rot)
+			var v1=pt.p+Vector2(s*.72,0).rotated(pt.rot)
 			var v2=pt.p+Vector2(0,s*1.4).rotated(pt.rot)
-			var v3=pt.p+Vector2(-s*.75,0).rotated(pt.rot)
-			draw_colored_polygon(PackedVector2Array([v0,v1,v2,v3]),c)
+			var v3=pt.p+Vector2(-s*.72,0).rotated(pt.rot)
+			vfx_add.draw_colored_polygon(PackedVector2Array([v0,v1,v2,v3]),Color(pt.tint,fade*.92))
 		else:
+			vfx_add.draw_set_transform(shake_offset)
 			var vel=pt.v.normalized() if pt.v.length_squared()>.01 else Vector2.UP
 			var len_s=pt.size*(1.8+pt.v.length()*.022)*fade
-			draw_line(pt.p,pt.p-vel*len_s,c,maxf(1.2,pt.size*.55*fade),true)
+			vfx_add.draw_line(pt.p,pt.p-vel*len_s,Color(pt.tint,fade),maxf(1.2,pt.size*.55*fade),true)
+	vfx_add.draw_set_transform(Vector2.ZERO)
 
 func draw_top():
 	var dev=rules.dev()
@@ -991,8 +1119,10 @@ func draw_top():
 	var nav=["战绩","牌型","航线","设置"]
 	for i in 4:
 		var x=279+i*70 if dev else 231+i*80
-		symbol(["cup","deck","map","helm"][i],Vector2(x,21),21,LIGHT)
-		label(nav[i],x-30,45,60,15,LIGHT,small)
+		var active_nav=hover_zone=="nav%d"%i and phase=="idle" and not menu_open
+		if active_nav:box(Rect2(x-31,6,62,48),Color("1a394cb8"),Color("6a91a466"),7)
+		symbol(["cup","deck","map","helm"][i],Vector2(x,21),21,GOLD if active_nav else LIGHT)
+		label(nav[i],x-30,45,60,15,GOLD if active_nav else LIGHT,small)
 	if dev:
 		box(Rect2(185,8,57,47),Color("193849"),MINT if state.practice else HAIR,6)
 		label("退出" if state.practice else "开发",185,31,57,18,MINT)
@@ -1079,10 +1209,14 @@ func draw_tools():
 		var x=111+dx*i
 		draw_colored_polygon(PackedVector2Array([Vector2(x+4,392),Vector2(x+dx-3,392),Vector2(x+dx-7,405),Vector2(x,405)]),MINT if i<g.tide else Color("365165"))
 	label("%d / %d"%[g.tide,state.cap],289,398,62,16,LIGHT,latin)
-	if boost:box(Rect2(364,379,160,39),MINT,Color.TRANSPARENT,5)
-	else:rule(Vector2(361,387),Vector2(361,409),HAIR)
-	symbol("sail",Vector2(389,398),22,INK if boost else MINT)
-	label("已乘风 ×2" if boost else "乘风 ×2",406,398,101,17,INK if boost else MINT)
+	var can_boost=g.tide>=3 and g.hazard!="silence"
+	var boost_hover=hover_zone=="boost" and phase=="idle" and not menu_open
+	if boost:box(Rect2(364,379,160,39),MINT,Color("c8fff4"),7)
+	elif can_boost:box(Rect2(364,379,160,39),Color("154249") if boost_hover else Color("0d2c35"),MINT,7)
+	else:box(Rect2(364,379,160,39),Color("102634"),Color("39586a") if boost_hover else Color("274050"),7)
+	var b_ink=INK if boost else (MINT if can_boost else Color("7c9aa8"))
+	symbol("sail",Vector2(389,398),22,b_ink)
+	label("已乘风 ×2" if boost else "乘风 ×2",406,398,101,17,b_ink)
 
 func draw_score():
 	for y in [428,550]:
@@ -1111,7 +1245,8 @@ func draw_score():
 	elif preview:
 		var title=meta.hands[int(preview.h)][0]
 		label(title,35,467,158,26,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
-		label("明细 ›",35,509,120,17,GOLD,small,HORIZONTAL_ALIGNMENT_LEFT)
+		box(Rect2(32,496,74,26),Color("292318") if hover_zone=="score" else Color("112838c8"),Color("c9a25c99"),6)
+		label("明细 ›",35,509,68,15,GOLD,small)
 		var chips=preview.steps[-1].left
 		var mult=preview.steps[-1].right
 		var result=preview.total
@@ -1146,12 +1281,18 @@ func draw_score():
 	else:label(caption,31,525,478,17,CREAM,small)
 
 func draw_hand_header():
-	label("手牌  %d / 5"%selection.size(),17,575,108,17,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
-	if selection and phase=="idle":label("清空",124,575,55,16,GOLD)
-	if g.scrolls:label("航令 ×%d"%g.scrolls.size(),191,575,90,16,MINT)
-	if state.hazard:label(state.hazard[1],280,575,69,16,Color("ffbb97"))
-	symbol("sort",Vector2(398,575),20,GOLD)
-	label("按花色排列" if prefs.sort=="rank" else "按点数排列",410,575,115,16,GOLD)
+	label("手牌  %d / 5"%selection.size(),17,575,98,17,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
+	if selection and phase=="idle":
+		box(Rect2(118,561,58,28),Color("2b2418") if hover_zone=="clear" else Color("132838"),Color("c9a25c99"),6)
+		label("清空",118,575,58,15,GOLD)
+	if g.scrolls:
+		box(Rect2(184,561,96,28),Color("194346") if hover_zone=="scroll" else Color("0f2f38"),Color("7af4deaa"),6)
+		symbol("scroll",Vector2(201,575),16,MINT)
+		label("航令 ×%d"%g.scrolls.size(),212,575,64,15,MINT,small)
+	if state.hazard:label(state.hazard[1],288,575,69,15,Color("ffbb97"))
+	box(Rect2(382,561,142,28),Color("272a20") if hover_zone=="sort" else Color("122938"),Color("a98a5288"),6)
+	symbol("sort",Vector2(398,575),17,GOLD)
+	label("按花色排列" if prefs.sort=="rank" else "按点数排列",410,575,112,15,GOLD)
 
 func draw_deck():
 	if phase in ["idle","discard"]:draw_hand_header()
@@ -1288,11 +1429,34 @@ func card_at(p):
 		if Rect2(c.target-Vector2(c.w*.5,65+11*c.lift),Vector2(c.w,130+11*c.lift)).has_point(p):return id
 	return -1
 
+func zone_at(p: Vector2) -> String:
+	if phase!="idle" or menu_open:return ""
+	var x=p.x
+	var y=p.y
+	if y<65:
+		var cutoff=[271,351,431] if not rules.dev() else [314,384,454]
+		if x<180 or (rules.dev() and x<246):return ""
+		if x<cutoff[0]:return "nav0"
+		if x<cutoff[1]:return "nav1"
+		if x<cutoff[2]:return "nav2"
+		return "nav3"
+	if y>=374 and y<423 and x>359:return "boost"
+	if y>=423 and y<551:return "score"
+	if y>=551 and y<596:
+		if x>370:return "sort"
+		if x<184 and selection:return "clear"
+		if x<284 and g.scrolls:return "scroll"
+	return ""
+
 func _gui_input(event):
 	if not g or menu_open:return
 	last_input=time
+	if (event is InputEventMouseButton or event is InputEventScreenTouch) and event.pressed:
+		keyboard_focus=false
 	if event is InputEventMouseMotion:
 		hovered=card_at(event.position)
+		hover_zone=zone_at(event.position)
+		if hover_zone!="":last_input=time
 	if not (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed):return
 	var p=event.position
 	var x=p.x
@@ -1336,6 +1500,8 @@ func _gui_input(event):
 func _unhandled_key_input(event):
 	if not g or not event.pressed or event.echo:return
 	last_input=time
+	if event.keycode in [KEY_TAB,KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]:
+		keyboard_focus=true
 	if event.keycode==KEY_ESCAPE:
 		if menu_open:pages.back()
 		elif phase!="idle":skip()

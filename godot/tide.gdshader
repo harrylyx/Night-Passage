@@ -15,145 +15,155 @@ uniform float windup = 0.0;
 uniform bool distant;
 
 float noise(vec2 p) {
-	vec2 a = fract(p*vec2(.1031,.1030));
-	a += dot(a,a.yx+33.33);
-	return fract((a.x+a.y)*a.x);
+	vec2 a = fract(p * vec2(0.1031, 0.1030));
+	a += dot(a, a.yx + 33.33);
+	return fract((a.x + a.y) * a.x);
 }
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f*f*(3.0-2.0*f);
-	float a = noise(i);
-	float b = noise(i+vec2(1.0,0.0));
-	float c = noise(i+vec2(0.0,1.0));
-	float d = noise(i+vec2(1.0,1.0));
-	return mix(mix(a,b,u.x),mix(c,d,u.x),u.y);
-}
-float fbm(vec2 p) {
-	float v = 0.0;
-	float amp = 0.5;
-	for (int i = 0; i < 3; i++) {
-		v += amp * vnoise(p);
-		p = p * 2.07 + vec2(1.7, 9.2);
-		amp *= 0.5;
-	}
-	return v;
-}
+
 float ridge(float d, float w) {
-	return 1.-smoothstep(w*.22,w,abs(d));
+	return 1.0 - smoothstep(w * 0.2, w, abs(d));
 }
-float gauss(float x) { return exp(-x*x); }
+
+float gauss(float x) {
+	return exp(-x * x);
+}
+
+// Asymmetric steep-front rolling wave inspired by woodblock sea prints.
+float skew_wave(float p, float steep) {
+	return sin(p + steep * sin(p));
+}
+
+// Lightweight Balatro-inspired flowing undercurrent luminance (no texture lookups).
+float swirl_band(vec2 uv, float t) {
+	vec2 p = (uv - vec2(0.5, 0.56)) * vec2(3.4, 2.2);
+	float acc = 0.0;
+	for (int i = 0; i < 3; i++) {
+		float fi = float(i + 1);
+		p += vec2(sin(p.y * 1.45 + t * 0.72 * fi), cos(p.x * 1.35 - t * 0.58 * fi)) * 0.42;
+		acc += sin(p.x * 1.8 - p.y * 1.2 + t * 0.9);
+	}
+	return 0.5 + 0.5 * sin(acc * 1.05);
+}
 
 void fragment() {
-	float x=UV.x;
-	float y=UV.y;
-	float t=clock;
-	float surge = clamp(max(heat, mult_scale * 0.85), 0.0, 1.0);
-	float u=x-front;
-	float crest=gauss(u*6.7);
-	float wake=gauss((u+.18)*6.0);
-	float k=(swell + surge * 0.65)*(crest-.38*wake);
-	float steep_w1 = pow(0.5 + 0.5 * sin(x * (8.1 + surge * 2.2) - t * (1.9 + surge * 1.4)), 1.0 + surge * 0.85) * 2.0 - 1.0;
-	float steep_w2 = sin(x * (14.0 + surge * 3.5) + t * (1.45 + surge * 1.1));
-	float h=(.615 - .22 * surge)+(.068 + .075 * surge)*steep_w1+(.035 + .035 * surge)*steep_w2+(.009 + .012 * surge)*sin(x*36.-t*(2.1+surge*1.2))-.255*k;
-	float rip=(.006 + .005 * surge)*sin(77.*x-(4.7+surge*2.)*t)+(.003 + .003 * surge)*sin(156.*x+5.7*t);
-	vec3 foam=mix(vec3(.78,1.,.98),vec3(1.,.96,.78),gold * .55);
-	vec3 tide=mix(vec3(.043,.67,.71),vec3(.18,.88,.94),clamp(gold * .4 + surge * .6, 0.0, 1.0));
+	float x = UV.x;
+	float y = UV.y;
+	float t = clock;
+	float surge = clamp(max(heat, mult_scale * 0.88), 0.0, 1.0);
+	float steep = 0.18 + surge * 0.44;
+	float u = x - front;
+	float crest = gauss(u * 6.7);
+	float wake = gauss((u + 0.18) * 6.0);
+	float k = (swell + surge * 0.58) * (crest - 0.38 * wake);
+
+	float w1 = skew_wave(x * (7.8 + surge * 2.2) - t * (1.8 + surge * 1.25), steep);
+	float w2 = skew_wave(x * (14.2 + surge * 3.0) + t * (1.35 + surge * 0.95), steep * 0.7);
+	float h = (0.615 - 0.21 * surge) + (0.068 + 0.066 * surge) * w1 + (0.032 + 0.028 * surge) * w2
+		+ (0.009 + 0.010 * surge) * sin(x * 36.0 - t * 2.2) - 0.24 * k;
+	float rip = (0.005 + 0.004 * surge) * sin(78.0 * x - (4.6 + surge * 1.8) * t) + 0.003 * sin(156.0 * x + 5.7 * t);
+
+	vec3 abyss = vec3(0.012, 0.068, 0.138);
+	vec3 tide = mix(vec3(0.045, 0.65, 0.72), vec3(0.18, 0.88, 0.96), clamp(surge * 0.72 + gold * 0.28, 0.0, 1.0));
+	vec3 frost = mix(vec3(0.84, 0.98, 1.0), vec3(1.0, 0.95, 0.80), gold * 0.42);
+
 	if (distant) {
-		float storm = clamp(swell + heat * 0.65 + mult_scale * 0.35, 0.0, 1.4);
-		float lift=storm*(.10+.26*gauss((x-front)*4.8));
-		float level=.56-lift+(.067+storm*.11)*sin(x*(11.+storm*2.)+t*(1.8+storm*.65))
-			+(.017+storm*.026)*sin(x*46.-t*(2.3+storm*1.2))+rip*3.;
-		float d=y-level;
-		float glint=noise(floor(vec2(x*63.+sin(27.*y+t),y*21.-t*1.2)));
-		float spec=gauss((x-.635+.04*sin(65.*y-t))*12.)*smoothstep(.47,.94,glint);
-		vec3 sea=mix(vec3(.043,.245,.327),vec3(.015,.085,.153),smoothstep(0.,.93,d));
-		vec3 crest_tint = mix(vec3(.15,.32,.36),vec3(.68,.97,1.0),clamp(storm,0.0,1.0));
-		crest_tint = mix(crest_tint, vec3(.98,.92,.72), smoothstep(.65,1.2,storm) * .32);
-		sea+=crest_tint*ridge(d,.020+storm*.020)*(0.4+.6*sin(30.*x+2.*t));
-		sea+=storm*vec3(.24,.62,.72)*ridge(d-.040-.035*sin(x*33.+t*4.),.026);
-		sea+=vec3(.045,.143,.155)*ridge(d+.08*sin(x*18.-t)+.028*sin(x*43.),.021);
-		sea+=mix(vec3(.88,.96,.98),vec3(1.0,.91,.64),gold)*spec*(1.-smoothstep(.08,.85,y));
-		sea+=vec3(.04,.16,.17)*ridge(d-.13-.039*sin(x*35.+t*2.),.018);
+		float storm = clamp(swell + heat * 0.62 + mult_scale * 0.36, 0.0, 1.35);
+		float lift = storm * (0.09 + 0.24 * gauss((x - front) * 4.8));
+		float level = 0.56 - lift + (0.065 + storm * 0.095) * skew_wave(x * (10.5 + storm * 2.0) + t * (1.7 + storm * 0.6), 0.22 + storm * 0.28)
+			+ (0.017 + storm * 0.022) * sin(x * 44.0 - t * (2.2 + storm * 1.1)) + rip * 2.6;
+		float d = y - level;
+		float glint = noise(floor(vec2(x * 63.0 + sin(27.0 * y + t), y * 21.0 - t * 1.2)));
+		float spec = gauss((x - 0.635 + 0.04 * sin(65.0 * y - t)) * 12.0) * smoothstep(0.47, 0.94, glint);
+		// Woodblock-inspired stepped depth tones.
+		vec3 sea = mix(vec3(0.036, 0.225, 0.320), vec3(0.012, 0.072, 0.145), smoothstep(0.0, 0.88, d));
+		float band = smoothstep(0.10, 0.13, d) * (1.0 - smoothstep(0.28, 0.32, d));
+		sea += tide * band * (0.08 + 0.16 * storm);
+		vec3 c_tint = mix(vec3(0.22, 0.48, 0.54), frost, clamp(storm * 0.82, 0.0, 1.0));
+		sea += c_tint * ridge(d, 0.016 + storm * 0.013) * (0.55 + 0.45 * sin(28.0 * x + 2.0 * t));
+		sea += storm * vec3(0.22, 0.62, 0.74) * ridge(d - 0.038 - 0.028 * sin(x * 32.0 + t * 3.8), 0.020);
+		sea += vec3(0.045, 0.143, 0.165) * ridge(d + 0.075 * sin(x * 18.0 - t) + 0.024 * sin(x * 43.0), 0.018);
+		sea += mix(vec3(0.90, 0.96, 1.0), vec3(1.0, 0.90, 0.62), gold) * spec * (1.0 - smoothstep(0.08, 0.85, y));
 		if (flash > 0.001) {
-			sea += vec3(.80,.95,1.0) * flash * (.32 + .55*ridge(d,.06));
+			sea += vec3(0.76, 0.94, 1.0) * flash * (0.24 + 0.50 * ridge(d, 0.05));
 		}
-		COLOR=vec4(sea,smoothstep(-.02,.022,d));
+		COLOR = vec4(sea, smoothstep(-0.018, 0.016, d));
 	} else {
-		// Successive contours turn back beneath the crest like an engraved swell.
-		vec3 col=vec3(.014,.076,.146)+vec3(.014,.076,.116)*gauss((y-.5)*2.3);
-		col+=vec3(.005,.05,.073)*gauss((x-.48)*2.);
-		float back=(.55-.14*surge)-(.07+.08*surge)*sin(9.*x+t*(1.5+surge))+(.018+.02*surge)*cos(25.*x-t*2.7)+.013*sin(43.*x+t)-.065*k;
-		col+=tide*((.32+.22*surge)*ridge(y-back,.009+.011*surge)+(.24+.16*surge)*ridge(y-back+.024,.006+.008*surge)+(.15+.18*surge)*gauss((y-back)*(12.-4.*surge)));
-		float d=y-h-rip;
-		col+=tide*(.19+.26*swell+.30*surge)*gauss(d*(8.-2.6*surge));
-		col+=tide*(.34+.23*k+.22*surge)*smoothstep(-.005,.005,d)*exp(-(8.-2.5*surge)*max(d,0.));
-		float loops=0.;
-		for(int i=1;i<=6;i++) {
-			float v=float(i);
-			float m=x+v*.007+.065*k*v/6.;
-			float line=d-(.031+.01*surge)*v-(.011*v*(1.+surge*.7))*sin(14.*m-(2.4+surge)*t+v*.19)-(.013+.008*surge)*sin(31.*m+t+v*.17);
-			loops+=ridge(line,.006+.005*surge)*(.21-.023*v)*(.65+.35*sin(v+18.*x-1.4*t));
+		vec3 col = abyss + vec3(0.012, 0.068, 0.112) * gauss((y - 0.5) * 2.3);
+		col += vec3(0.004, 0.046, 0.078) * gauss((x - 0.48) * 2.0);
+
+		// Distant engraved back wave band.
+		float back = (0.55 - 0.12 * surge) - (0.065 + 0.065 * surge) * skew_wave(9.0 * x + t * (1.45 + surge * 0.9), steep * 0.65)
+			+ (0.018 + 0.016 * surge) * cos(24.0 * x - t * 2.5) - 0.06 * k;
+		col += tide * ((0.28 + 0.20 * surge) * ridge(y - back, 0.008 + 0.007 * surge)
+			+ (0.20 + 0.14 * surge) * ridge(y - back + 0.022, 0.005 + 0.005 * surge)
+			+ (0.12 + 0.12 * surge) * gauss((y - back) * 14.0));
+
+		float d = y - h - rip;
+		float below = smoothstep(-0.004, 0.006, d);
+
+		// Smooth flowing bioluminescent swirl undercurrent at high multipliers.
+		if (surge > 0.20) {
+			float sw = swirl_band(UV, t * (0.85 + surge * 0.75));
+			float center_guard = 1.0 - 0.45 * gauss((x - 0.5) * 2.9) * gauss((y - 0.44) * 3.5);
+			float sw_mask = smoothstep(0.32, 0.88, sw) * below * smoothstep(0.20, 0.92, surge) * center_guard;
+			vec3 sw_col = mix(vec3(0.06, 0.58, 0.72), vec3(0.42, 0.94, 0.98), smoothstep(0.45, 0.95, sw));
+			sw_col = mix(sw_col, vec3(0.98, 0.84, 0.46), gold * 0.35 * smoothstep(0.65, 0.98, sw));
+			col += sw_col * sw_mask * (0.20 + 0.32 * surge);
 		}
-		col+=foam*(loops+ridge(d,.011+.014*surge)*(.5+.4*k+.5*surge)+(.4+.25*surge)*ridge(d+.019,.006+.008*surge));
-		vec2 cell=vec2(x*154.-t*2.,d*39.+t*1.8);
-		float seed=noise(floor(cell));
-		float bubbles=step(.77-.18*surge,seed)*ridge(length(fract(cell)-.5),.29+.08*surge)*gauss((d+.021)*(15.-6.*surge));
-		col+=foam*bubbles*(.43+.65*k+.55*surge);
-		col+=foam*gauss((x-front)*(15.-5.*surge))*gauss((d+.026)*(17.-6.*surge))*(swell+surge*.55)*.72;
-		// Breaking sea foam billows thicker and higher as multiplier/surge rises.
-		if (surge > 0.02) {
-			float n1 = fbm(vec2(x * 8.5 - t * (1.2 + surge * 1.4), (y - h) * 6.5 + t * 1.8));
-			float n2 = fbm(vec2(x * 16.0 + t * 1.5, (y - h) * 10.0 - t * 2.2));
-			float billow = n1 * 0.62 + n2 * 0.38;
-			float crest_band = gauss((d + 0.02 * surge) * (9.0 - 4.5 * surge));
-			float surf_spray = smoothstep(0.58 - 0.32 * surge, 0.92, crest_band * 0.95 + (billow - 0.38) * (0.45 + 0.55 * surge));
-			float center_guard = 1.0 - 0.38 * gauss((x - 0.5) * 3.0) * gauss((y - 0.44) * 3.6);
-			vec3 sea_white = vec3(0.92, 0.99, 1.0);
-			vec3 sea_cyan = vec3(0.28, 0.93, 0.98);
-			vec3 crest_gold = vec3(1.0, 0.90, 0.58);
-			vec3 fcol = mix(sea_cyan, sea_white, smoothstep(0.25, 0.82, surf_spray));
-			fcol = mix(fcol, crest_gold, smoothstep(0.55, 0.98, surge) * smoothstep(0.55, 0.95, billow) * 0.42);
-			col += fcol * surf_spray * center_guard * (0.22 + 0.66 * surge);
-			// Deep rolling under-swell shimmer across flanks.
-			float flank = 0.55 + 0.55 * pow(abs(x - 0.5) * 2.0, 1.25);
-			col += sea_cyan * smoothstep(0.18, 0.95, y) * flank * n2 * surge * 0.24 * center_guard;
+
+		// Main engraved water body.
+		col += tide * (0.18 + 0.24 * swell + 0.22 * surge) * gauss(d * (9.0 - 2.4 * surge));
+		col += tide * (0.32 + 0.22 * k + 0.18 * surge) * below * exp(-(7.8 - 2.0 * surge) * max(d, 0.0));
+
+		// Crisp copperplate-engraved wave contours curving underneath the crest.
+		float loops = 0.0;
+		for (int i = 1; i <= 6; i++) {
+			float v = float(i);
+			float m = x + v * 0.007 + 0.065 * k * v / 6.0;
+			float line = d - (0.030 + 0.008 * surge) * v - (0.011 * v * (1.0 + surge * 0.6)) * sin(14.0 * m - (2.3 + surge * 0.9) * t + v * 0.19)
+				- (0.012 + 0.006 * surge) * sin(31.0 * m + t + v * 0.17);
+			loops += ridge(line, 0.0055 + 0.0028 * surge) * (0.22 - 0.024 * v) * (0.65 + 0.35 * sin(v + 18.0 * x - 1.4 * t));
 		}
-		// Pre-impact inward tide pullback during windup.
+
+		// Sharp woodblock frost crest edge with fine cellular spray speckles.
+		float fine = noise(floor(vec2(x * 165.0 - t * 3.0, d * 48.0 + t * 2.0)));
+		float crest_line = ridge(d, 0.009 + 0.009 * surge);
+		float crest_edge = smoothstep(-0.006, 0.004, d) * (1.0 - smoothstep(0.012 + 0.018 * surge, 0.026 + 0.036 * surge, d));
+		float spray = step(0.80 - 0.16 * surge, fine) * gauss((d + 0.016) * (19.0 - 6.0 * surge));
+
+		col += frost * (loops + crest_line * (0.58 + 0.42 * k + 0.45 * surge)
+			+ 0.38 * ridge(d + 0.018, 0.0055 + 0.004 * surge)
+			+ crest_edge * (0.18 + 0.36 * surge)
+			+ spray * (0.35 + 0.55 * k + 0.42 * surge));
+		col += frost * gauss((x - front) * (16.0 - 4.0 * surge)) * gauss((d + 0.022) * (18.0 - 5.0 * surge)) * (swell + surge * 0.48) * 0.65;
+
+		// Subtle inward tide draw during pre-impact windup.
 		if (windup > 0.001) {
-			vec2 p = vec2((x - 0.5) * 1.9, (y - 0.45));
+			vec2 p = vec2((x - 0.5) * 1.9, y - 0.45);
 			float dist = length(p);
-			float pull_r = mix(0.68, 0.09, windup * windup);
-			float pull_ring = gauss((dist - pull_r) * 18.0);
-			float swirl = 0.5 + 0.5 * sin(atan(p.y, p.x) * 6.0 - t * 14.0 - dist * 18.0);
-			vec3 charge = mix(vec3(0.45, 0.94, 1.0), vec3(1.0, 0.88, 0.52), gold * 0.5);
-			col += charge * (pull_ring * (0.55 + 0.45 * swirl) + gauss(dist * 3.8) * 0.35) * (0.45 + 0.65 * windup);
+			float pull_r = mix(0.68, 0.08, windup * windup);
+			float pull_ring = ridge(dist - pull_r, 0.032);
+			col += mix(tide, frost, 0.5) * (pull_ring * 0.7 + gauss(dist * 4.5) * 0.25) * (0.38 + 0.55 * windup);
 		}
-		// Two towering runs of whitewater break outwards from the meeting point, plus radial ripple.
-		if (impact>0.) {
-			float travel=.54*(1.-impact*impact);
-			float lead=abs(x-.5)-travel;
-			float height=y-.38+.045*sin(16.*x+t);
-			float rim=gauss(lead*22.)+.44*gauss((lead+.065)*38.);
-			vec3 light=mix(vec3(.34,.92,1.),vec3(.92,.98,.96),surge * .5);
-			light=mix(light,vec3(1.,.86,.48),gold * .45);
-			col+=strength*impact*light*(.36*gauss(height*4.)*gauss(lead*6.)
-				+rim*(.62*gauss(height*10.)+.88*gauss(d*18.)));
-			vec2 cp = vec2((x - 0.5) * 1.65, y - 0.42);
-			float cr = length(cp);
-			float wave_r = 0.92 * (1.0 - impact * impact);
-			float shock = gauss((cr - wave_r) * 18.0);
-			float burst_core = gauss(cr * (3.6 - 1.3 * surge)) * impact;
-			col += light * shock * (0.38 + 0.72 * surge) * impact * strength * 1.65;
-			col += mix(light, vec3(0.95, 1.0, 1.0), 0.65) * burst_core * (0.28 + 0.52 * surge);
+
+		// Clean high-contrast twin whitewater walls breaking outward on impact.
+		if (impact > 0.0) {
+			float travel = 0.54 * (1.0 - impact * impact);
+			float lead = abs(x - 0.5) - travel;
+			float height = y - 0.38 + 0.042 * sin(16.0 * x + t);
+			float rim = ridge(lead, 0.028) + 0.42 * ridge(lead + 0.062, 0.018);
+			vec3 light = mix(vec3(0.42, 0.94, 1.0), frost, 0.48);
+			light = mix(light, vec3(1.0, 0.90, 0.56), gold * 0.38);
+			col += strength * impact * light * (0.30 * gauss(height * 4.5) * gauss(lead * 6.5)
+				+ rim * (0.58 * gauss(height * 10.0) + 0.85 * gauss(d * 18.0)));
 		}
-		col=mix(col,vec3(.01,.054,.11),smoothstep(.68,.97,y)*mix(.95,.62,surge));
+
+		col = mix(col, vec3(0.01, 0.052, 0.108), smoothstep(0.70, 0.97, y) * mix(0.95, 0.68, surge));
 		if (flash > 0.001) {
-			vec3 fl_col = mix(vec3(0.84, 0.97, 1.0), vec3(1.0, 0.95, 0.80), gold * 0.4);
-			col += fl_col * flash * 0.82;
+			col += vec3(0.84, 0.97, 1.0) * flash * 0.38;
 		}
-		col*=.83+.17*gauss((x-.5)*3.);
-		float show_q = max(quiet, surge * 0.90);
-		COLOR=vec4(mix(vec3(.021,.069,.106),col,show_q),1.);
+		col *= 0.84 + 0.16 * gauss((x - 0.5) * 3.0);
+		float show_q = max(quiet, surge * 0.88);
+		COLOR = vec4(mix(vec3(0.021, 0.069, 0.106), col, show_q), 1.0);
 	}
 }

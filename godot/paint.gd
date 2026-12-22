@@ -15,6 +15,7 @@ const GearArt = preload("res://gear_art.gd")
 const Grade = preload("res://trinkets.gd")
 const EYE = preload("res://assets/helm.svg")
 const TIDE = preload("res://tide.gdshader")
+const SHOCKWAVE = preload("res://shockwave.gdshader")
 const SUITS = [
 	"M50 5C41 22 7 38 7 61C7 85 39 87 48 67Q46 87 30 94H70Q54 87 52 67C61 87 93 85 93 61C93 38 59 22 50 5Z",
 	"M50 25C35 -1 5 8 5 34Q5 55 50 93Q95 55 95 34C95 8 65 -1 50 25Z",
@@ -33,6 +34,9 @@ var small
 var big
 var shake_offset = Vector2.ZERO
 var bg_nodes = []
+var vfx_add: Control
+var shock_rect: ColorRect
+var shock_mat: ShaderMaterial
 
 func behind(node, bounds):
 	node.position = bounds.position
@@ -86,6 +90,74 @@ func setup_art():
 	ocean = water(Rect2(16,181,508,106),true)
 	shade = record_bg(picture(preload("res://assets/shade.svg"),frame),frame.position)
 	surf = water(Rect2(16,428,508,122),false)
+
+func setup_vfx_overlays(add_draw_callable: Callable):
+	vfx_add = Control.new()
+	vfx_add.position = Vector2.ZERO
+	vfx_add.size = Vector2(540,960)
+	vfx_add.mouse_filter = MOUSE_FILTER_IGNORE
+	var mat = CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	vfx_add.material = mat
+	vfx_add.draw.connect(add_draw_callable)
+	add_child(vfx_add)
+	shock_rect = ColorRect.new()
+	shock_rect.position = Vector2.ZERO
+	shock_rect.size = Vector2(540,960)
+	shock_rect.mouse_filter = MOUSE_FILTER_IGNORE
+	shock_mat = ShaderMaterial.new()
+	shock_mat.shader = SHOCKWAVE
+	shock_rect.material = shock_mat
+	shock_rect.visible = false
+	add_child(shock_rect)
+
+func vfx_tex(kind: String) -> ImageTexture:
+	var key = "vfx_" + kind
+	if tex.has(key): return tex[key]
+	var w = 64
+	var h = 64
+	if kind == "drop":
+		w = 64
+		h = 28
+	elif kind == "crescent":
+		w = 128
+		h = 64
+	var img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for py in h:
+		for px in w:
+			var u = (float(px) + 0.5) / float(w)
+			var v = (float(py) + 0.5) / float(h)
+			var a = 0.0
+			if kind == "glow":
+				var dx = u * 2.0 - 1.0
+				var dy = v * 2.0 - 1.0
+				var r = sqrt(dx * dx + dy * dy)
+				a = pow(maxf(0.0, 1.0 - r), 2.3)
+			elif kind == "drop":
+				var cx = u - 0.68
+				var rx = 0.28 if cx >= 0.0 else 0.62
+				var cy = (v - 0.5) * 2.0
+				var half_h = lerpf(0.06, 0.92, pow(clampf(u / 0.72, 0.0, 1.0), 0.55)) if u < 0.72 else sqrt(maxf(0.0, 1.0 - pow((u - 0.72) / 0.26, 2.0))) * 0.92
+				var ny = absf(cy) / maxf(half_h, 0.01)
+				var edge = clampf(1.0 - ny, 0.0, 1.0)
+				var tip = smoothstep(0.02, 0.22, u) * (1.0 - smoothstep(0.92, 1.0, u))
+				a = pow(edge, 1.35) * tip * clampf(1.0 - absf(cx) / (rx * 1.4) * 0.25, 0.0, 1.0)
+			elif kind == "crescent":
+				var x = u * 2.0 - 1.0
+				var arch = (1.0 - x * x) * 0.64
+				var inner = (1.0 - x * x) * 0.42 - 0.08
+				var y = 1.0 - v
+				var span = maxf(0.0, 1.0 - x * x)
+				var thick = 0.04 + 0.28 * span
+				var d = y - (arch + 0.14)
+				if d < 0.0 and d > -thick:
+					var f = 1.0 - absf(d + thick * 0.35) / (thick * 0.72)
+					a = pow(clampf(f, 0.0, 1.0), 1.4) * pow(span, 0.45)
+				elif y > inner + 0.14 and y < arch + 0.14:
+					a = 0.18 * span * smoothstep(inner + 0.14, arch + 0.14, y)
+			img.set_pixel(px, py, Color(1.0, 1.0, 1.0, clampf(a, 0.0, 1.0)))
+	tex[key] = ImageTexture.create_from_image(img)
+	return tex[key]
 
 func svg(key,source):
 	if key not in tex:

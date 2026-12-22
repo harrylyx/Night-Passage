@@ -52,6 +52,7 @@ static func plate(table,w:int,h:int,kind,base):
 		["385662","213f4d","17313f","21424d","cfaf78","765c40","08141b"] if price else
 		["345363","203c50","162f40","213d4c","7d9b9f","375462","071623"])
 	if kind=="upgrade":c=["2e605d","1d4849","143637","234f4b","89c4af","416e67","071b1a"]
+	if kind=="danger":c=["5e2d34","441e25","32141a","492128","e5968b","7c3939","1c0a0d"]
 	if kind=="disabled":c=["1d3442","192e3a","152936","172d39","475d67","273e4b","0e202b"]
 	var r=8 if gold else 6
 	var xml='<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'%[w*3,h*3,w,h]
@@ -90,17 +91,23 @@ static func surface(canvas,table,rect,kind,travel,over=false):
 func _draw():
 	if not table:return
 	var hover=is_hovered() and not disabled
-	if role=="helm":draw_circle(size*.5,23,Color("0b2037db"),true,-1.,true)
+	if role=="helm":
+		draw_circle(size*.5,23,Color("163449e8") if hover else Color("0b2037db"),true,-1.,true)
+		draw_arc(size*.5,23.,0.,TAU,36,Color("f4cb83") if hover else Color("52728588"),1.2,true)
+	if role=="close":
+		draw_circle(size*.5,20,Color("1b3a4ee8") if hover else Color("0e2536cc"),true,-1.,true)
+		draw_arc(size*.5,20.,0.,TAU,32,Color("f4cb83") if hover else Color("52728588"),1.2,true)
 	var gold=role=="sail"
+	var danger=role=="danger"
 	var price=amount!=""
 	var width=face_width if face_width else size.x
 	var center=size*.5
 	var active=role=="tab" and current_tab
-	var ink=Color("291d14") if gold else (Color("ffda91") if active else Color("f5ebd4"))
-	if disabled:ink=Color("a4b7be")
+	var ink=Color("291d14") if gold else (Color("ffda91") if active else (Color("ffd8ce") if danger else Color("f5ebd4")))
+	if disabled:ink=Color("8fa5ae")
 	var lift=travel if not table.prefs.calm else 0.
 	var rect=Rect2((size.x-width)*.5,round((size.y-face_height)*.5)-2,width,face_height)
-	if role in ["plain","sail","buy","upgrade"]:
+	if role in ["plain","sail","buy","upgrade","danger"]:
 		center=surface(self,table,rect,"disabled" if disabled else role,lift,hover)
 		if table.prefs.calm and travel>0: ink=ink.lerp(Color("8e9fa2"),.44)
 	else:
@@ -114,7 +121,7 @@ func _draw():
 				draw_colored_polygon(PackedVector2Array([p+Vector2(0,-4),p+Vector2(4,0),p+Vector2(0,2),p+Vector2(-4,0)]),Color("ffd995"))
 		center.y+=2*lift
 		if travel>0:ink=ink.lerp(Color("dcba80"),travel)
-	if has_focus() and not is_hovered():
+	if has_focus() and table.keyboard_focus:
 		draw_rect(Rect2(Vector2.ZERO,size).grow(-3),Color("f8d48c"),false,1.5)
 	if role=="lock":
 		var locked=glyph=="lock"
@@ -128,11 +135,11 @@ func _draw():
 	var font=table.big if role!="link" else table.small
 	var sz=font_size
 	var icon=art if art else (table.key_icon(glyph) if glyph else null)
-	var side=20 if price else (27 if role in ["tab","sail","helm"] else 24)
+	var side=20 if price else (27 if role in ["tab","sail","helm"] else (20 if role=="close" else 24))
 	var gap=6 if price else 10
 	var money=table.NUM.get_string_size(amount,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x if price else 0
 	var extra=(side+gap if icon and caption else (side if icon else 0)) + (money+10 if price else 0)
-	var limit=width-(54 if gold else 34) if role!="helm" else width
+	var limit=width-(54 if gold else 34) if role not in ["helm","close"] else width
 	var span=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
 	while span+extra>limit and sz>15:
 		sz-=1

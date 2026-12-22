@@ -75,8 +75,8 @@ func check_animation(t,tier):
 	check(phases==["score","windup","crest","collect"] and t.phase=="idle","score phases complete")
 	if tier>=2:
 		check(t.max_observed_heat>=.5 and t.max_observed_trauma>=.2,"high tier produced heat and shake")
-	check(t.particles.is_empty() and t.rings.is_empty() and t.bolts.is_empty(),"vfx pools cleared after animation")
-	check(t.shake_trauma==0. and t.shake_offset==Vector2.ZERO and t.flash_alpha==0.,"shake and flash cleared after animation")
+	check(t.particles.is_empty() and t.rings.is_empty() and t.bolts.is_empty() and t.crescents.is_empty() and t.shockwaves.is_empty(),"vfx pools cleared after animation")
+	check(t.shake_trauma==0. and t.shake_offset==Vector2.ZERO and t.flash_alpha==0. and not t.shock_rect.visible,"shake and flash cleared after animation")
 	check(events==beats and deposited and t.after.is_empty(),"score banked after last beat")
 	for c in t.cards.values():check(not c.has("seat") and c.hit<0.,"restore hand pose")
 	print("Score animation tier ",tier," | ",events," beats | ",snappedf(t.time-start,.001),"s | peak heat ",snappedf(t.max_observed_heat,.01))
@@ -161,6 +161,11 @@ func run(t):
 		t.pages.open(name)
 		await tree.process_frame
 		check(t.pages.current==name,name)
+		if name=="settings":
+			check(t.pages.scroll.scroll_deadzone==12,"settings scroll drag enabled")
+			for btn in t.pages.list.find_children("*","BaseButton",true,false):
+				check(btn.mouse_filter==Control.MOUSE_FILTER_PASS,"settings button allows scroll drag")
+	check(t.engravings.paths.has("scroll"),"scroll engraving icon exists")
 	t.pages.close()
 	check(t.state.developer==t.rules.dev(),"edition identity")
 	check(t.rules.file_path()==("user://developer-voyage.json" if t.rules.dev() else "user://voyage.json"),"edition save namespace")
@@ -178,6 +183,7 @@ func run(t):
 	t.pick(11)
 	for i in [3,16,29,11,24,21]:t.pick(i)
 	check(t.selection.size()==5 and t.preview.points==300,"first hand")
+	check(t.phase=="idle" and t.target_heat==0. and t.target_mult_scale==0.,"idle selection triggers no wave preview")
 	t.pages.open("breakdown")
 	t.pages.close()
 	t.submit("play")
@@ -202,6 +208,7 @@ func run(t):
 	check(t.g.items==["hook"] and t.g.coins==6,"buy")
 	t.pages.open("tools")
 	check(t.pages.ranked_builds()[0].owned==1,"recommend equipped gear first")
+	check(t.pages.title.text=="船具管理" and t.pages.container.find_children("*","BaseButton",true,false).any(func(b):return b.caption=="离港选航线"),"tools renders inside port tabs")
 	t.pages.open("gear",0)
 	t.pages.open("yard_confirm",["mark",3,1])
 	await tree.process_frame
@@ -269,7 +276,7 @@ func run(t):
 	key.pressed=true
 	t._unhandled_key_input(key)
 	check(t.phase=="idle" and t.g.score==328 and t.gear_time.is_empty() and t.digits_time<0.,"space skips windup without residual effects")
-	check(t.particles.is_empty() and t.rings.is_empty() and t.bolts.is_empty() and t.shake_trauma==0. and t.shake_offset==Vector2.ZERO and t.flash_alpha==0. and t.score_heat==0.,"space skips windup without residual vfx")
+	check(t.particles.is_empty() and t.rings.is_empty() and t.bolts.is_empty() and t.crescents.is_empty() and t.shockwaves.is_empty() and not t.shock_rect.visible and t.shake_trauma==0. and t.shake_offset==Vector2.ZERO and t.flash_alpha==0. and t.score_heat==0.,"space skips windup without residual vfx")
 	t.start_session(false)
 	t.command("pref",["sound",false])
 	t.command("pref",["calm",true])
