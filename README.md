@@ -22,4 +22,12 @@ bash tools/godot/build.sh
 
 默认只生成正式版 Mac 应用。`bash tools/godot/build.sh --all` 另生成开发者版和两套 Godot Web 导出。构建产物保留在本机。
 
-[构建与测试说明](tools/godot/README.md) · [开发规范](AGENTS.md) · [数值研究](sim/README.md) · [素材授权](godot/CREDITS.txt)
+## 项目结构
+
+- `godot/`：Godot 4.6.3 客户端（`table.gd`、`pages.gd`、`paint.gd`、`impact.gd`、`tide.gdshader`、`sound.gd`、120 件船具矢量绘制、字体、音效与冒烟检查 `check.gd`）。
+- `rules/`：游戏规则源（`fleet.js`、`journal.js`、`developer.cjs`）。改动后运行 `node tools/godot/assets.cjs` 同步生成 `godot/rules.txt` 与 `godot/rules-dev.txt`。
+- `tools/godot/`：构建脚本、规则打包、macOS JavaScriptCore 宿主与字体子集工具（可用 `.venv/bin/python tools/godot/fonts.py --check` 检查缺字）。
+- `tests/`：核心规则与 Godot 协议/Web 回归测试。
+- `docs/`：构筑手册（`builds.md`）。
+
+[构建与测试说明](tools/godot/README.md) · [开发规范](AGENTS.md) · [构筑手册](docs/builds.md) · [素材授权](godot/CREDITS.txt)

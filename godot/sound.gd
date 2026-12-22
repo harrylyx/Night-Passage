@@ -21,6 +21,8 @@ func _ready():
 	samples["drum"]=tone("drum",.28)
 	samples["pluck"]=tone("pluck",.22)
 	samples["chord"]=tone("chord",.86)
+	samples["boom"]=tone("boom",.48)
+	samples["crack"]=tone("crack",.22)
 	sea = AudioStreamPlayer.new()
 	add_child(sea)
 	sea.stream = clip("loop_water_01")
@@ -52,6 +54,17 @@ func tone(kind,duration):
 				var body=.28*sin(phase*.5)+.28*sin(phase)+.19*sin(1.5*phase)
 				var ring=.14*sin(2.*phase)+.11*sin(phase*2.52)
 				value=(body+ring*exp(-2.*t))*exp(-5.*t)*minf(1.,t*44.)
+			"boom":
+				var f=TAU*(62.*t+4.8*(1.-exp(-28.*t)))
+				var sub=.56*sin(f)+.24*sin(f*.52)+.18*sin(f*1.99)*exp(-9.*t)
+				var grit=sin(i*12.9898)*43758.5453
+				grit=(grit-floorf(grit))*2.-1.
+				value=(sub*exp(-5.8*t)+grit*.12*exp(-24.*t))*minf(1.,t*180.)
+			"crack":
+				var s=sin(float(i)*78.233+t*117.)*43758.5453
+				var n=(s-floorf(s))*2.-1.
+				var snap=sin(TAU*(1120.*t-840.*t*t))*exp(-26.*t)
+				value=(n*(.65*exp(-19.*t)+.35*exp(-7.5*t)*maxf(0.,sin(t*95.)))+.28*snap)*minf(1.,t*900.)
 		var envelope=minf(1.,t*800.)*minf(1.,(count-i)/240.)
 		data.encode_s16(i*2,roundi(32767.*value*envelope))
 	wav.data=data
@@ -89,28 +102,60 @@ func wave_mix(energy, busy):
 	var target=-32.0-4.5*clampf(float(energy),0.,1.)-(2.0 if busy else 0.0)
 	sea.volume_db=lerpf(sea.volume_db,target,.1)
 
-func thunder():
+func thunder(power:=1.0):
+	var p=clampf(power,.6,1.6)
+	play("boom",-10.+3.5*(p-1.),.98-.08*(p-1.))
+	play("crack",-14.+3.*(p-1.),1.05)
 	play("drum",-10.,.88)
 	play("splash_07",-19.,.63)
 
-func reward(tier):
+func milestone(level: int):
+	var base=NOTES[mini(level+2,NOTES.size()-1)]
+	play("pluck",-12.+minf(float(level),3.),base)
+	play("impactGlass_light_001",-14.+minf(float(level),3.),1.+level*.12)
+	if level>=2:
+		play("drum",-11.,.96-.08*level)
+		play("splash_01",-14.+level,.95)
+		play("crack",-16.+level,.95+level*.08)
+	if level>=3:
+		play("boom",-9.,.9)
+		play("splash_07",-12.,.82)
+		play("impactBell_heavy_000",-16.,1.25-.06*level)
+
+func aftershock():
+	play("boom",-8.,.82)
+	play("splash_07",-10.,.72)
+	play("crack",-11.,1.18)
+	play("impactBell_heavy_000",-13.,1.42)
+	play("chord",-12.,1.5)
+
+func reward(tier, intense:=false):
 	play("drum",-10.+tier,1.26-.13*tier)
 	play("impactWood_light_001",-12.,.8-.08*tier)
 	play("pluck",-16.,1.)
 	if tier>0:
 		play("chord",-13.+tier,1.)
 		play("impactBell_heavy_000",-21.+tier*1.7,1.37-.09*tier)
-		play("splash_04",-24.+tier*1.5,.98)
-	if tier>=2:play("chord",-17.+tier,2.)
+		play("splash_04",-22.+tier*2.2,.98)
+	if tier>=2:
+		play("chord",-17.+tier,2.)
+		play("boom",-10.+tier*.8,.94-.06*tier)
+		play("splash_07",-14.+tier*.8,.78)
+		play("crack",-16.+tier*.8,1.02)
+	if tier>=3 or intense:
+		play("chord",-12.,2.5)
+		play("splash_01",-11.,.85)
+		play("impactBell_heavy_000",-13.,1.1)
 
 func deposit(tier):
 	play("chipLay1",-14.,1.25,.04)
 	play("pluck",-18.,2. if tier>0 else 1.5)
 
-func pulse(step,index,rapid=false):
+func pulse(step,index,rapid=false,surge=1.0):
 	var src=step.get("source")
 	var id=step.get("id")
 	var note=NOTES[index%NOTES.size()]
+	if index>=NOTES.size():note*=1.0 if index<NOTES.size()*2 else 1.25
 	var level=-4. if rapid else 0.
 	if index==0 and not src:
 		play("impactWood_light_000",-12.,.81)
@@ -130,8 +175,13 @@ func pulse(step,index,rapid=false):
 	elif step.name in ["破浪","乘风","雷鸣炮","五件齐鸣"]:
 		play("splash_01",-20.,1.17)
 		play("drum",-13.,1.14)
+		play("boom",-14.,1.06)
 	else:
 		play("impactGlass_light_001",-20.+level,1.11)
+	if surge>=1.5:
+		play("impactBell_heavy_000",-20.+level+minf(surge,4.),1.45)
+		if surge>=2.5 and not rapid:
+			play("crack",-17.,1.18)
 	last_hit=src if src else ""
 	play("pluck",-15.+level,note)
 

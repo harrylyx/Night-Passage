@@ -11,6 +11,8 @@ const HAIR = Color("527285")
 const NUM = preload("res://fonts/Fraunces-Black.ttf")
 const SONG = preload("res://fonts/NightPassageSong-Heavy.otf")
 const TEXT = preload("res://fonts/NightPassageSong-SemiBold.otf")
+const GearArt = preload("res://gear_art.gd")
+const Grade = preload("res://trinkets.gd")
 const EYE = preload("res://assets/helm.svg")
 const TIDE = preload("res://tide.gdshader")
 const SUITS = [
@@ -29,6 +31,8 @@ var shade
 var latin
 var small
 var big
+var shake_offset = Vector2.ZERO
+var bg_nodes = []
 
 func behind(node, bounds):
 	node.position = bounds.position
@@ -38,6 +42,15 @@ func behind(node, bounds):
 	add_child(node)
 	return node
 
+func record_bg(node, base):
+	bg_nodes.append([node, base])
+	return node
+
+func apply_shake(offset: Vector2):
+	shake_offset = offset
+	for entry in bg_nodes:
+		entry[0].position = entry[1] + offset
+
 func picture(img, bounds):
 	var node = TextureRect.new()
 	node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -46,6 +59,7 @@ func picture(img, bounds):
 
 func water(bounds, distant):
 	var node = behind(ColorRect.new(),bounds)
+	record_bg(node, bounds.position)
 	node.material = ShaderMaterial.new()
 	node.material.shader = TIDE
 	node.material.set_shader_parameter("distant",distant)
@@ -53,23 +67,24 @@ func water(bounds, distant):
 
 func setup_art():
 	engravings = JSON.parse_string(FileAccess.get_file_as_string("res://assets/engravings.json"))
-	preload("res://trinkets.gd").install(engravings)
 	latin = ThemeDB.fallback_font
 	small = TEXT
 	big = SONG
 	small.fallbacks = [latin]
 	big.fallbacks = [latin]
+	# Fraunces is a ranks-and-digits subset. Keep exponents in the packaged fonts.
+	NUM.set_fallbacks([big])
 	var frame = Rect2(16,65,508,222)
 	var bg = GradientTexture2D.new()
 	bg.fill_to = Vector2(.55,1)
 	bg.gradient = Gradient.new()
 	bg.gradient.colors = PackedColorArray([Color("112c46"),Color("061526")])
-	picture(bg,Rect2(0,0,540,960))
-	sky = picture(preload("res://assets/sky.svg"),frame)
+	picture(bg,Rect2(-24,-24,588,1008))
+	sky = record_bg(picture(preload("res://assets/sky.svg"),frame),frame.position)
 	ship = picture(preload("res://assets/ship.svg"),frame)
 	ship.pivot_offset = Vector2(380,164)
 	ocean = water(Rect2(16,181,508,106),true)
-	shade = picture(preload("res://assets/shade.svg"),frame)
+	shade = record_bg(picture(preload("res://assets/shade.svg"),frame),frame.position)
 	surf = water(Rect2(16,428,508,122),false)
 
 func svg(key,source):
@@ -79,16 +94,26 @@ func svg(key,source):
 		tex[key] = ImageTexture.create_from_image(img)
 	return tex[key]
 
+func gear_stamp(key: String, tier: int):
+	var id = "gear/%s/%d" % [key,tier]
+	if not tex.has(id):
+		var illustration = GearArt.illustration(key)
+		svg(id,Grade.compose(illustration,tier))
+	return tex[id]
+
 func symbol(key,center,side,tint=GOLD):
 	if key not in tex:
 		svg(key,'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 24 24"><path fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="'+engravings.paths[key]+'"/></svg>')
 	draw_texture_rect(tex[key],Rect2(center-Vector2.ONE*side*.5,Vector2.ONE*side),false,tint)
 
-func pip(i,center,side,col):
+func suit_texture(i):
 	var key = "pip"+str(int(i))
 	if key not in tex:
 		svg(key,'<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 100 100"><path fill="white" d="'+SUITS[int(i)]+'"/></svg>')
-	draw_texture_rect(tex[key],Rect2(center-Vector2.ONE*side*.5,Vector2.ONE*side),false,col)
+	return tex[key]
+
+func pip(i,center,side,col):
+	draw_texture_rect(suit_texture(i),Rect2(center-Vector2.ONE*side*.5,Vector2.ONE*side),false,col)
 
 func box(rect,fill,border=Color.TRANSPARENT,radius=7,width=1):
 	var key = [fill,border,radius,width]
@@ -101,12 +126,20 @@ func box(rect,fill,border=Color.TRANSPARENT,radius=7,width=1):
 		styles[key] = st
 	draw_style_box(styles[key],rect)
 
+func baseline_offset(font,sz):
+	if font==NUM:
+		# The taller fallback must not shift every numeral, price and card rank.
+		var server=TextServerManager.get_primary_interface()
+		var face=NUM.get_rids()[0]
+		return (server.font_get_ascent(face,sz)-server.font_get_descent(face,sz))*.5
+	return (font.get_ascent(sz)-font.get_descent(sz))*.5
+
 func label(s,x,y,w,sz,c=CREAM,font=null,align=HORIZONTAL_ALIGNMENT_CENTER):
 	if not font: font = big
 	s = str(s)
 	var length = font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
 	if length>w: sz = maxi(10,int(sz*w/length))
-	var dy = (font.get_ascent(sz)-font.get_descent(sz))*.5
+	var dy = baseline_offset(font,sz)
 	draw_string(font,Vector2(x,round(y+dy)),s,align,w,sz,c)
 
 func rule(a,b,c=HAIR,width=1.):
@@ -134,7 +167,10 @@ func rank_of(r):
 	return ["J","Q","K","A"][int(r)-11] if r>10 else str(int(r))
 
 func normal():
-	draw_set_transform(Vector2.ZERO)
+	draw_set_transform(shake_offset)
+
+func xform(pos: Vector2, rot := 0.0, scl := Vector2.ONE):
+	draw_set_transform(pos + shake_offset, rot, scl)
 
 var last_region=-1
 var last_ship=-1

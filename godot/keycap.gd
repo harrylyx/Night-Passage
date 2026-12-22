@@ -116,6 +116,15 @@ func _draw():
 		if travel>0:ink=ink.lerp(Color("dcba80"),travel)
 	if has_focus() and not is_hovered():
 		draw_rect(Rect2(Vector2.ZERO,size).grow(-3),Color("f8d48c"),false,1.5)
+	if role=="lock":
+		var locked=glyph=="lock"
+		ink=table.GOLD if locked else table.LIGHT
+		if hover:ink=ink.lightened(.24)
+		ink=ink.lerp(table.HAIR,travel*.6)
+		draw_texture_rect(table.key_icon(glyph),Rect2(center.x-12,center.y-24,24,24),false,ink)
+		var label_width=table.small.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x
+		inscribe(table.small,caption,16,center.x-label_width*.5,center.y+14,label_width,ink,false)
+		return
 	var font=table.big if role!="link" else table.small
 	var sz=font_size
 	var icon=art if art else (table.key_icon(glyph) if glyph else null)
@@ -140,6 +149,6 @@ func _draw():
 	if caption:inscribe(font,caption,sz,x,center.y,span,ink,gold)
 
 func inscribe(font,s,sz,x,y,w,tint,light):
-	var baseline=Vector2(x,round(y+(font.get_ascent(sz)-font.get_descent(sz))*.5))
+	var baseline=Vector2(x,round(y+table.baseline_offset(font,sz)))
 	draw_string(font,baseline+Vector2.DOWN,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,Color("ffedb178") if light else Color("030f1977"))
 	draw_string(font,baseline,s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz,tint)

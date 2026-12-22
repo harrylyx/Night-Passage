@@ -1,6 +1,6 @@
 夜航牌局   ·   Night Passage
 本作使用 Godot Engine。https://godotengine.org/license/
-规则、船具图案、船只与航海插图沿用本项目。
+船具插图与品质徽记为《夜航牌局》自绘矢量图。船只与航海插图沿用本项目。
 
 音效素材均来自 CC0 Sounds。
 Kenney · Casino Audio, Impact Sounds, RPG Audio

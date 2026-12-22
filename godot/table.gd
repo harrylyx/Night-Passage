@@ -51,6 +51,28 @@ var result_tier = 0
 var last_input = 0.0
 var display_clock = 0.0
 var resting = false
+var particles = []
+var rings = []
+var bolts = []
+var shake_trauma = 0.0
+var flash_alpha = 0.0
+var flash_color = Color.WHITE
+var score_heat = 0.0
+var target_heat = 0.0
+var peak_heat = 0.0
+var wave_mult_scale = 0.0
+var target_mult_scale = 0.0
+var max_observed_heat = 0.0
+var max_observed_trauma = 0.0
+var milestone_level = 0
+var hitstop_until = -9.0
+var secondary_fired = false
+var aftershock_time = -9.0
+var spray_accum = 0.0
+var current_surge = 1.0
+var fx_rng_seed = 1
+const MAX_PARTICLES = 180
+const SCORE_BAND = Rect2(16,428,508,122)
 
 func _ready():
 	setup_art()
@@ -94,6 +116,7 @@ func _ready():
 func show_error(message):
 	var prompt=AcceptDialog.new()
 	add_child(prompt)
+	prompt.get_label().add_theme_font_override("font",small)
 	prompt.title="夜航牌局"
 	prompt.dialog_text=message
 	prompt.confirmed.connect(get_tree().quit)
@@ -267,9 +290,20 @@ func submit(op):
 		visual_beats=build_beats(hand.steps)
 		result_tier=score_tier(hand.points)
 		if after.g.status in ["won","victory"]:result_tier=maxi(1,result_tier)
+		milestone_level=0
+		secondary_fired=false
+		aftershock_time=-9.
+		hitstop_until=-9.
+		current_surge=1.
+		target_heat=0.
+		target_mult_scale=0.
+		var final_mult=float(hand.steps[-1].b) if not hand.steps.is_empty() else 1.
+		peak_heat=heat_info(hand.points,final_mult,after.g.score,g.goal).heat
+		max_observed_heat=0.
+		max_observed_trauma=0.
 		banked=false
 		if prefs.fast or prefs.calm:
-			fx.reward(result_tier)
+			fx.reward(result_tier,peak_heat>=.92)
 			finish()
 			return
 		stage_cards()
@@ -320,6 +354,35 @@ func skip():
 	fx.play("cardPlace2",-8.)
 	finish()
 
+func clear_vfx():
+	particles.clear()
+	rings.clear()
+	bolts.clear()
+	shake_trauma=0.
+	flash_alpha=0.
+	score_heat=0.
+	target_heat=0.
+	peak_heat=0.
+	wave_mult_scale=0.
+	target_mult_scale=0.
+	milestone_level=0
+	hitstop_until=-9.
+	secondary_fired=false
+	aftershock_time=-9.
+	spray_accum=0.
+	current_surge=1.
+	apply_shake(Vector2.ZERO)
+	if surf:
+		surf.set_shader_parameter("impact",0.)
+		surf.set_shader_parameter("heat",0.)
+		surf.set_shader_parameter("mult_scale",0.)
+		surf.set_shader_parameter("flash",0.)
+		surf.set_shader_parameter("windup",0.)
+	if ocean:
+		ocean.set_shader_parameter("heat",0.)
+		ocean.set_shader_parameter("mult_scale",0.)
+		ocean.set_shader_parameter("flash",0.)
+
 func finish():
 	var kept={}
 	for id in cards:
@@ -340,7 +403,7 @@ func finish():
 	wave_target=0.0
 	thunder_at=-99.
 	gear_time.clear()
-	surf.set_shader_parameter("impact",0.)
+	clear_vfx()
 	ship.modulate=Color.WHITE
 
 func score_tier(points):
@@ -349,6 +412,204 @@ func score_tier(points):
 	if gain>=4.0:return 2
 	if gain>=1.0:return 1
 	return 0
+
+func mult_scale(b):
+	var m=maxf(1.,float(b))
+	if m<=2.:return 0.0
+	return clampf(log(m/2.0)/log(1200.0),0.,1.)
+
+func heat_info(points,mult,total_after,goal_val):
+	var safe_goal=maxf(1.,float(goal_val))
+	var pts=maxf(0.,float(points))
+	var ratio=pts/safe_goal
+	var cleared=float(total_after)>=safe_goal
+	var m_scale=mult_scale(mult)
+	if ratio>=1000.0 or pts>=1e8:
+		var t=clampf((log(maxf(ratio,1000.0))/log(10.0)-3.0)/6.0,0.,1.)
+		return {"level":4,"heat":maxf(lerpf(.94,1.0,t),m_scale),"mult_scale":m_scale}
+	if ratio>=40.0:
+		var t=clampf((log(ratio)-log(40.0))/(log(1000.0)-log(40.0)),0.,1.)
+		return {"level":3,"heat":maxf(lerpf(.76,.92,t),m_scale*.92),"mult_scale":m_scale}
+	if ratio>=4.0:
+		var t=clampf((log(ratio)-log(4.0))/(log(40.0)-log(4.0)),0.,1.)
+		return {"level":2,"heat":maxf(lerpf(.50,.74,t),m_scale*.82),"mult_scale":m_scale}
+	if ratio>=1.0 or cleared:
+		var t=clampf((maxf(ratio,.2)-.2)/3.8,0.,1.)
+		return {"level":1,"heat":maxf(lerpf(.26,.48,t),m_scale*.68),"mult_scale":m_scale}
+	return {"level":0,"heat":m_scale*.48,"mult_scale":m_scale}
+
+func fx_rand():
+	fx_rng_seed=(fx_rng_seed*1103515245+12345)&0x7fffffff
+	return float(fx_rng_seed)/2147483647.0
+
+func add_shake(amount: float):
+	if not prefs.calm:
+		shake_trauma=minf(1.0,shake_trauma+amount)
+		max_observed_trauma=maxf(max_observed_trauma,shake_trauma)
+
+func add_flash(alpha: float,color: Color):
+	if not prefs.calm:
+		flash_alpha=maxf(flash_alpha,alpha)
+		flash_color=color
+
+func push_particle(p: Dictionary):
+	if particles.size()>=MAX_PARTICLES:
+		particles.remove_at(0)
+	particles.append(p)
+
+func spawn_burst(origin: Vector2,count: int,speed: float,tint: Color,kind:="spark"):
+	if prefs.calm:return
+	for i in count:
+		var ang=TAU*(float(i)/maxf(1.,float(count)))+(fx_rand()-.5)*.45
+		var spd=speed*(.45+.9*fx_rand())
+		var life=.28+.38*fx_rand()
+		if kind=="shard":life=.45+.52*fx_rand()
+		var sz=2.5+4.2*fx_rand()
+		if kind=="shard":sz=4.5+5.5*fx_rand()
+		push_particle({
+			"kind":kind,
+			"p":origin+Vector2((fx_rand()-.5)*14.,(fx_rand()-.5)*10.),
+			"v":Vector2(cos(ang),sin(ang)-.35)*spd,
+			"life":life,
+			"age":0.,
+			"size":sz,
+			"rot":fx_rand()*TAU,
+			"spin":(fx_rand()-.5)*14.,
+			"tint":tint.lerp(CREAM,fx_rand()*.38)
+		})
+
+func spawn_ring(center: Vector2,max_radius: float,duration: float,tint: Color,thickness:=4.5,aspect:=0.42):
+	if prefs.calm:return
+	rings.append({
+		"center":center,
+		"max_r":max_radius,
+		"age":0.,
+		"dur":duration,
+		"tint":tint,
+		"thickness":thickness,
+		"aspect":aspect
+	})
+
+func spawn_bolt(start: Vector2,end: Vector2,tint: Color,duration:=0.24,width:=3.2):
+	if prefs.calm:return
+	var s=fx_rand()*100.
+	var main_pts=Impact.lightning_points(start,end,s,26.,9)
+	var subs=[]
+	if main_pts.size()>5:
+		var fork_i=2+int(fx_rand()*3.)
+		var fork_origin=main_pts[fork_i]
+		var fork_end=fork_origin+Vector2((fx_rand()-.5)*130.,55.+fx_rand()*75.)
+		subs.append(Impact.lightning_points(fork_origin,fork_end,s+19.3,16.,5))
+	bolts.append({
+		"pts":main_pts,
+		"subs":subs,
+		"tint":tint,
+		"age":0.,
+		"dur":duration,
+		"width":width
+	})
+
+func spawn_wave_splash(origin: Vector2,count: int,speed: float,tint: Color,size_scale:=1.0):
+	if prefs.calm:return
+	for i in count:
+		# Split mostly left & right upward like breaking twin wave wings.
+		var side=-1. if i%2==0 else 1.
+		var ang=-PI*.5+side*(.28+.92*fx_rand())
+		var spd=speed*(.48+.88*fx_rand())
+		var is_foam=i%3!=0
+		var sz=(3.2+5.2*fx_rand() if is_foam else 2.2+3.0*fx_rand())*clampf(size_scale,.7,2.1)
+		var life=.38+.44*fx_rand()
+		push_particle({
+			"kind":"foam" if is_foam else "droplet",
+			"p":origin+Vector2(side*(6.+22.*fx_rand()),(fx_rand()-.5)*14.),
+			"v":Vector2(cos(ang),sin(ang))*spd,
+			"life":life,
+			"age":0.,
+			"size":sz,
+			"rot":0.,
+			"spin":0.,
+			"tint":tint.lerp(Color("ecfeff"),.45+.45*fx_rand())
+		})
+
+func spawn_spray(dt: float,heat: float,m_scale: float):
+	var power=clampf(maxf(heat,m_scale*.85),0.,1.)
+	if prefs.calm or power<=.08:return
+	var rate=lerpf(6.,50.,clampf((power-.08)/.92,0.,1.))
+	spray_accum+=dt*rate
+	var cap=0
+	while spray_accum>=1. and cap<8:
+		spray_accum-=1.
+		cap+=1
+		var is_foam=fx_rand()<.68
+		var col=Color("58eef2").lerp(Color("ecfeff"),.35+.65*fx_rand())
+		if power>.58 and fx_rand()<.28:col=GOLD.lerp(Color("ecfeff"),.55)
+		var sz=(2.0+7.5*maxf(m_scale,power*.8)*(.55+.65*fx_rand())) if is_foam else (1.8+2.6*power)
+		push_particle({
+			"kind":"foam" if is_foam else "droplet",
+			"p":Vector2(24.+fx_rand()*492.,444.+fx_rand()*18.),
+			"v":Vector2((fx_rand()-.5)*(45.+95.*power),-(55.+145.*power+fx_rand()*70.)),
+			"life":.42+.58*fx_rand(),
+			"age":0.,
+			"size":sz,
+			"rot":0.,
+			"spin":0.,
+			"tint":col
+		})
+
+func trigger_milestone(level: int):
+	if level<=milestone_level:return
+	milestone_level=level
+	if not prefs.calm:
+		var tint=Color("5ef2ff") if level<=2 else (GOLD if level==3 else Color("ecfeff"))
+		spawn_ring(Impact.CENTER,160.+55.*level,.32+.07*level,tint,3.4+level*1.1,.38)
+		spawn_wave_splash(Impact.CENTER,10+level*6,150.+45.*level,tint,.95+.25*level)
+		if level>=2:
+			add_shake(.16+.08*level)
+			add_flash(.12+.06*level,Color("c8fbff").lerp(tint,.35))
+			spawn_bolt(Vector2(140.+fx_rand()*260.,70.),Impact.CENTER+Vector2((fx_rand()-.5)*140.,-10.),Color("70f4ff"),.22,2.8)
+		if level>=3:
+			spawn_burst(Impact.CENTER,14,220.,Color("8af6ff"),"shard")
+			spawn_bolt(Vector2(80.+fx_rand()*380.,68.),Impact.CENTER+Vector2((fx_rand()-.5)*180.,20.),GOLD,.28,3.6)
+	fx.milestone(level)
+
+func trigger_crest_explosion(tier: int,heat: float):
+	if prefs.calm:return
+	var h=clampf(heat,0.,1.)
+	var s_scale=.9+maxf(wave_mult_scale,h)*.95
+	var tint=Color("62f4ff").lerp(GOLD,smoothstep(.55,1.,h)*.35)
+	if tier<=0 and h<.2:
+		spawn_wave_splash(Impact.CENTER,10,125.,Color("7ef6ff"),.8)
+		return
+	add_shake(.22+.18*tier+.24*h)
+	add_flash(.14+.13*tier+.18*h,Color("e6fcff").lerp(tint,.35))
+	spawn_ring(Impact.CENTER,230.+55.*tier,.38+.08*tier,tint,4.5+tier*1.5,.40)
+	spawn_wave_splash(Impact.CENTER,18+tier*10+int(h*14.),215.+55.*tier,tint,s_scale)
+	if tier>=1:
+		spawn_ring(Impact.CENTER,160.+40.*tier,.28+.06*tier,Color("ecfeff"),3.2+tier*.8,.48)
+		spawn_burst(Impact.CENTER,8+tier*6,210.+30.*tier,GOLD,"shard")
+	if tier>=2 or h>=.55:
+		thunder_at=time
+		spawn_bolt(Vector2(110.+fx_rand()*100.,66.),Impact.CENTER+Vector2(-90.,-8.),Color("68f0ff"),.28,3.4)
+		spawn_bolt(Vector2(330.+fx_rand()*100.,66.),Impact.CENTER+Vector2(90.,-8.),GOLD,.26,3.1)
+		spawn_ring(Impact.CENTER,310.+50.*tier,.54,Color("7ef4ff"),3.2,.32)
+	if tier>=3 or h>=.88:
+		hitstop_until=time+.045
+		spawn_bolt(Vector2(270.,65.),Impact.CENTER,CREAM,.34,4.2)
+		spawn_burst(Impact.CENTER,24,310.,Color("6ceeff"),"shard")
+
+func trigger_aftershock():
+	secondary_fired=true
+	aftershock_time=time
+	fx.aftershock()
+	if prefs.calm:return
+	add_shake(.52)
+	add_flash(.34,Color("9ef8ff"))
+	spawn_ring(Impact.CENTER,360.,.48,Color("5ef0ff"),6.,.38)
+	spawn_ring(Impact.CENTER,260.,.34,GOLD,4.2,.52)
+	spawn_bolt(Vector2(64.+fx_rand()*80.,68.),Impact.CENTER+Vector2(-120.,10.),Color("70f4ff"),.28,3.6)
+	spawn_bolt(Vector2(396.+fx_rand()*80.,68.),Impact.CENTER+Vector2(120.,10.),GOLD,.28,3.6)
+	spawn_wave_splash(Impact.CENTER,28,340.,Color("9ef8ff"),1.8)
+	spawn_burst(Impact.CENTER,16,290.,GOLD,"shard")
 
 func build_beats(steps):
 	var result=[]
@@ -373,19 +634,41 @@ func strike():
 	var id=beat.get("id")
 	var raw_points=float(beat.a)*float(beat.b)
 	var ratio=raw_points/maxf(1.0,float(g.goal))
+	var info=heat_info(raw_points,beat.b,g.score+raw_points,g.goal)
+	target_heat=maxf(target_heat,info.heat)
+	target_mult_scale=maxf(target_mult_scale,info.mult_scale)
+	max_observed_heat=maxf(max_observed_heat,target_heat)
 	wave_target=maxf(wave_target,clampf(log(1.0+ratio)/log(25.0),0.,1.))
 	var surge=float(beat.b)/maxf(1.,float(previous_beat.b))
+	current_surge=surge
+	if int(info.level)>milestone_level:
+		trigger_milestone(int(info.level))
 	if thunder_at<0. and ratio>=4.:
 		thunder_at=time
-		fx.thunder()
+		fx.thunder(1.0+clampf(log(ratio)/log(100.),0.,.6))
+		add_shake(.22)
+		add_flash(.18,Color("a4ecff"))
+		spawn_bolt(Vector2(210.+fx_rand()*120.,66.),Vector2(270.,285.),Color("70f2ff"),.26,3.4)
 	var gear=src and src in g.items
 	var special=beat.name in ["五件齐鸣","破浪","雷鸣炮","乘风"]
 	if id!=null and cards.has(int(id)):
 		cards[int(id)].hit=time
-	if gear:gear_time[src]=time
+		if not prefs.calm:
+			var card_pos=cards[int(id)].seat.origin if cards[int(id)].has("seat") else cards[int(id)].p
+			var ctint=Impact.MULT if beat.b!=previous_beat.b else BLUE
+			spawn_burst(card_pos+Vector2(0,-24),5+int(score_heat*8.),95.+score_heat*75.,ctint,"spark")
+	if gear:
+		gear_time[src]=time
+		if not prefs.calm:
+			spawn_burst(gear_center(g.items.find(src)),6+int(score_heat*8.),115.+score_heat*70.,gear_tone(src),"spark")
 	if special:
 		for k in g.items:gear_time[k]=time
 		burst_time=time
+		add_shake(.26+.14*score_heat)
+		add_flash(.20,GOLD)
+		spawn_ring(Impact.CENTER,245.,.38,GOLD,4.8,.42)
+		spawn_burst(Impact.CENTER,18,220.,GOLD,"shard")
+		spawn_bolt(Vector2(270.,66.),Impact.CENTER,GOLD,.22,3.2)
 	# Card runs accelerate. Let a big multiplier hang before the next hit.
 	var rapid=hand.steps.size()>=50
 	var wait=lerpf(.184,.116,minf(1.,step_index/8.))
@@ -394,8 +677,16 @@ func strike():
 	elif gear:wait=.174 if beat.get("retrigger") else .206
 	elif id==null:wait=.158
 	if rapid and step_index>0 and not special:wait=.081
-	if surge>=2. and not rapid:wait+=.045
-	fx.pulse(beat,step_index,rapid)
+	if surge>=1.5:
+		add_shake(minf(.32,.10+log(surge)*.10))
+		spawn_ring(Impact.CENTER,150.+50.*maxf(score_heat,wave_mult_scale),.28,Color("68f4ff"),3.2,.44)
+		spawn_wave_splash(Impact.CENTER,10+int(maxf(score_heat,wave_mult_scale)*10.),175.+50.*wave_mult_scale,Color("7ef6ff"),.95+.65*wave_mult_scale)
+		if surge>=2. and not rapid:
+			wait+=.045
+			if not prefs.calm:
+				hitstop_until=time+.035
+				wait+=.035
+	fx.pulse(beat,step_index,rapid,surge)
 	step_index+=1
 	next_step=time+wait
 
@@ -406,22 +697,38 @@ func advance_score():
 		else:
 			phase="windup"
 			since=time
-			next_step=time+.09+.018*result_tier
+			next_step=time+.095+.025*result_tier
 	elif phase=="windup" and time>=next_step:
 		phase="crest"
 		digits_time=time
 		burst_time=time
+		target_heat=maxf(target_heat,peak_heat)
+		max_observed_heat=maxf(max_observed_heat,target_heat)
 		if result_tier>0:wave_target=maxf(wave_target,.37+result_tier*.19)
-		fx.reward(result_tier)
-	elif phase=="crest" and time-digits_time>.36+.135*result_tier:
-		phase="collect"
-		since=time
-		return_cards()
-		fx.play("cardFan1",-15.,1.25)
+		trigger_crest_explosion(result_tier,peak_heat)
+		fx.reward(result_tier,peak_heat>=.92)
+	elif phase=="crest":
+		if peak_heat>=.92 and not secondary_fired and time-digits_time>=.14:
+			trigger_aftershock()
+		if time-digits_time>.38+.16*result_tier:
+			phase="collect"
+			since=time
+			return_cards()
+			fx.play("cardFan1",-15.,1.25)
 	elif phase=="collect":
+		if not prefs.calm:
+			var u=clampf((time-since)/.297,0.,1.)
+			var comet=Vector2(270,449).bezier_interpolate(Vector2(38,361),Vector2(38,361),Vector2(68,183),u)
+			if u<.95 and fx_rand()<.65:
+				push_particle({"kind":"foam","p":comet,"v":Vector2((fx_rand()-.5)*40.,(fx_rand()-.5)*40.),"life":.28,"age":0.,"size":2.6+2.6*peak_heat,"rot":0.,"spin":0.,"tint":Color("7ef6ff").lerp(GOLD,.45)})
 		if not banked and time-since>=Impact.BANK:
 			banked=true
 			fx.deposit(result_tier)
+			if result_tier>0:
+				var end_x=35.+235.*clampf(after.g.score/maxf(1.,g.goal),0.,1.)
+				spawn_burst(Vector2(end_x,204),10+result_tier*5,130.,GOLD,"spark")
+				spawn_ring(Vector2(end_x,204),65.+18.*result_tier,.28,GOLD,2.6,.75)
+				add_shake(.08+.06*result_tier)
 		if time-since>.39:finish()
 	elif phase=="discard":
 		if step_index<selection.size() and time>=next_step:
@@ -469,16 +776,81 @@ func _process(delta):
 	refresh_actions()
 	time+=delta
 	var dt=minf(delta,.033)
+	var preview_heat=0.0
+	var preview_ms=0.0
+	if phase=="idle" and preview and not preview.err and not menu_open:
+		var pm=float(preview.steps[-1].b) if not preview.steps.is_empty() else 1.
+		var pinfo=heat_info(preview.points,pm,g.score+preview.points,g.goal)
+		preview_heat=pinfo.heat
+		preview_ms=pinfo.mult_scale
+		target_heat=preview_heat
+		target_mult_scale=preview_ms
+	elif phase=="idle":
+		target_heat=0.0
+		target_mult_scale=0.0
+	score_heat=lerpf(score_heat,target_heat,1.-exp(-7.*delta))
+	wave_mult_scale=lerpf(wave_mult_scale,target_mult_scale,1.-exp(-7.*delta))
+	max_observed_heat=maxf(max_observed_heat,score_heat)
 	wave_energy=lerpf(wave_energy,wave_target,1.-exp(-5.*delta))
-	fx.wave_mix(wave_energy,phase!="idle")
-	var settled=phase=="idle" and time-last_input>2.5
+	fx.wave_mix(maxf(wave_energy,maxf(score_heat,wave_mult_scale)*.55),phase!="idle")
+	var vfx_active=not particles.is_empty() or not rings.is_empty() or not bolts.is_empty() or shake_trauma>.005 or flash_alpha>.005 or score_heat>.015 or wave_mult_scale>.015
+	var settled=phase=="idle" and time-last_input>2.5 and preview_heat<=.01 and preview_ms<=.01 and not vfx_active
 	if not demo and (menu_open or settled) and wave_energy<.015:
 		if not resting:
 			resting=true
+			apply_shake(Vector2.ZERO)
 			queue_redraw()
 		return
 	resting=false
-	display_clock+=delta
+	var sim_dt=dt*(.12 if time<hitstop_until and not prefs.calm else 1.0)
+	display_clock+=sim_dt
+	# Update particles, rings, bolts.
+	var i=particles.size()-1
+	while i>=0:
+		var pt=particles[i]
+		pt.age+=sim_dt
+		if pt.age>=pt.life:
+			particles.remove_at(i)
+		else:
+			if pt.kind=="foam":
+				pt.v.y+=240.*sim_dt
+				pt.v*=exp(-1.7*sim_dt)
+				pt.p+=pt.v*sim_dt
+			elif pt.kind=="droplet":
+				pt.v.y+=360.*sim_dt
+				pt.v*=exp(-.9*sim_dt)
+				pt.p+=pt.v*sim_dt
+			elif pt.kind=="shard":
+				pt.v.y+=320.*sim_dt
+				pt.v*=exp(-1.4*sim_dt)
+				pt.p+=pt.v*sim_dt
+				pt.rot+=pt.spin*sim_dt
+			else:
+				pt.v.y+=210.*sim_dt
+				pt.v*=exp(-2.6*sim_dt)
+				pt.p+=pt.v*sim_dt
+		i-=1
+	i=rings.size()-1
+	while i>=0:
+		rings[i].age+=dt
+		if rings[i].age>=rings[i].dur:rings.remove_at(i)
+		i-=1
+	i=bolts.size()-1
+	while i>=0:
+		bolts[i].age+=dt
+		if bolts[i].age>=bolts[i].dur:bolts.remove_at(i)
+		i-=1
+	if not prefs.calm and not menu_open:
+		var emit_h=preview_heat*.72 if phase=="idle" else (score_heat if phase in ["score","windup","crest"] else score_heat*.45)
+		var emit_ms=preview_ms*.72 if phase=="idle" else (wave_mult_scale if phase in ["score","windup","crest"] else wave_mult_scale*.45)
+		spawn_spray(dt,emit_h,emit_ms)
+	shake_trauma=maxf(0.,shake_trauma-dt*(2.1 if phase=="crest" else 2.6))
+	flash_alpha=maxf(0.,flash_alpha-dt*3.2)
+	var offset=Vector2.ZERO
+	if not prefs.calm and shake_trauma>.001:
+		var amp=shake_trauma*shake_trauma*13.
+		offset=Vector2(sin(time*79.1)+cos(time*47.3)*.5,cos(time*91.7)+sin(time*53.1)*.5)*amp*.68
+	apply_shake(offset)
 	for id in cards:
 		var c=cards[id]
 		var lift=1. if id in selection else (.27 if id==hovered and not menu_open else 0.)
@@ -491,23 +863,33 @@ func _process(delta):
 	advance_score()
 	var t=display_clock*motion
 	var sea_energy=wave_energy if not prefs.calm else 0.0
-	var roll=2.0+sea_energy*6.5
+	var sea_heat=score_heat if not prefs.calm else 0.0
+	var sea_ms=wave_mult_scale if not prefs.calm else 0.0
+	var roll=2.0+(sea_energy+maxf(sea_heat,sea_ms)*.5)*6.5
 	var shock=exp(-10.*(time-thunder_at))
-	ship.position=Vector2(16+sin(t*1.22)*roll,63+sin(t*2.1)*roll-sea_energy*6.-shock*8.)
-	ship.rotation=(.015+sea_energy*.045)*sin(t*1.68-.6)-shock*.05
+	ship.position=Vector2(16+sin(t*1.22)*roll,63+sin(t*2.1)*roll-sea_energy*6.-shock*8.)+shake_offset
+	ship.rotation=(.015+(sea_energy+maxf(sea_heat,sea_ms)*.35)*.045)*sin(t*1.68-.6)-shock*.05
 	ship.modulate=Color(1.+.35*shock,1.+.46*shock,1.+.68*shock)
 	ocean.set_shader_parameter("clock",t)
 	ocean.set_shader_parameter("swell",sea_energy)
 	ocean.set_shader_parameter("front",.5+.35*sin(t*1.45))
+	ocean.set_shader_parameter("heat",sea_heat)
+	ocean.set_shader_parameter("mult_scale",sea_ms)
+	ocean.set_shader_parameter("flash",flash_alpha if not prefs.calm else 0.)
 	surf.set_shader_parameter("clock",t)
 	var age=time-burst_time
 	var impact=clampf(1.-(time-digits_time)/.45,0.,1.)
+	var wind=clampf((time-since)/maxf(.001,next_step-since),0.,1.) if phase=="windup" and not prefs.calm else 0.
 	surf.set_shader_parameter("impact",impact)
-	surf.set_shader_parameter("strength",.34+.22*result_tier)
+	surf.set_shader_parameter("strength",.34+.22*result_tier+.28*maxf(sea_heat,sea_ms))
 	surf.set_shader_parameter("front",-.15+1.28*clampf(age/.79,0.,1.))
-	surf.set_shader_parameter("swell",(clampf(1.6-age,0.,1.)*.64+sea_energy*.32)*motion if result_tier>0 or phase=="score" else 0.)
-	surf.set_shader_parameter("quiet",0.18 if phase=="idle" else 0.60+sea_energy*.4)
-	surf.set_shader_parameter("gold",1. if g.wave>=3 or (result_tier>0 and phase in ["crest","collect"]) else 0.)
+	surf.set_shader_parameter("swell",(clampf(1.6-age,0.,1.)*.64+sea_energy*.32)*motion if result_tier>0 or phase=="score" else maxf(sea_heat,sea_ms)*.42)
+	surf.set_shader_parameter("quiet",0.18 if phase=="idle" and sea_heat<=.01 and sea_ms<=.01 else maxf(0.60+sea_energy*.4,maxf(sea_heat,sea_ms)*.92))
+	surf.set_shader_parameter("gold",1. if g.wave>=3 or (result_tier>0 and phase in ["crest","collect"]) or sea_heat>=.25 else 0.)
+	surf.set_shader_parameter("heat",sea_heat)
+	surf.set_shader_parameter("mult_scale",sea_ms)
+	surf.set_shader_parameter("flash",flash_alpha if not prefs.calm else 0.)
+	surf.set_shader_parameter("windup",wind)
 	if demo and script_index<queued_demo.size() and time>=queued_demo[script_index][0]:
 		var ev=queued_demo[script_index]
 		script_index+=1
@@ -517,27 +899,89 @@ func _process(delta):
 			_:submit(ev[1])
 	queue_redraw()
 
+func gear_texture(key):
+	return gear_stamp(key,int(meta.quality[key]))
+
+func gear_tone(key):
+	return Grade.TONES[int(meta.quality[key])]
+
 func gear_center(i):
 	return Vector2(91+(i+.5)*(432./state.slots),333)
 
 func _draw():
 	if not g:return
+	normal()
 	draw_top()
 	draw_tools()
+	var active_heat=score_heat if not prefs.calm else 0.0
+	var active_ms=wave_mult_scale if not prefs.calm else 0.0
+	if (active_heat>.05 or active_ms>.05) and not menu_open:
+		Impact.wave_crests(self,SCORE_BAND,display_clock,active_heat,active_ms)
 	if phase=="score" and beat:
 		var src=beat.get("source")
 		if src and src in g.items:
 			var mult=beat.b!=previous_beat.b
 			var pos=gear_center(g.items.find(src))+Vector2(0,27)
 			var target=Vector2(322 if mult else 218,456)
-			Impact.wake(self,pos,target,Vector2(pos.x,423),(time-pulse_time)/.16,Impact.MULT if mult else BLUE)
+			Impact.wake(self,pos,target,Vector2(pos.x,423),(time-pulse_time)/.16,Impact.MULT if mult else BLUE,1.+active_heat*.9)
+			if active_heat>=.52:
+				Impact.draw_arc(self,pos,target,display_clock,active_heat,Impact.MULT if mult else Color("58f2ff"))
+	if phase=="windup" and active_heat>=.22:
+		Impact.draw_arc(self,Impact.CENTER+Vector2(-95,0),Impact.CENTER+Vector2(95,0),display_clock,active_heat,Color("68f2ff"))
+	if not prefs.calm:
+		for rg in rings:
+			var u=clampf(rg.age/rg.dur,0.,1.)
+			var radius=lerpf(14.,rg.max_r,1.-pow(1.-u,3.))
+			Impact.draw_ring(self,rg.center,radius,rg.thickness*(1.-u*.65),pow(1.-u,1.5),rg.tint,rg.aspect)
+		if phase in ["crest","collect"]:
+			Impact.draw_rays(self,Impact.CENTER,time-digits_time,result_tier,maxf(peak_heat,active_heat))
 	draw_score()
 	draw_deck()
 	if phase=="collect":
-		Impact.wake(self,Vector2(270,449),Vector2(68,183),Vector2(38,361),(time-since)/.297,GOLD)
+		Impact.wake(self,Vector2(270,449),Vector2(68,183),Vector2(38,361),(time-since)/.297,GOLD,1.+peak_heat*.85)
+	if not prefs.calm:
+		for bl in bolts:
+			var alpha=pow(1.-clampf(bl.age/bl.dur,0.,1.),1.4)
+			Impact.draw_bolt(self,bl.pts,alpha,bl.tint,bl.width)
+			for sub in bl.subs:
+				Impact.draw_bolt(self,sub,alpha*.75,bl.tint,bl.width*.6)
+		draw_particles()
+		if flash_alpha>.005:
+			draw_set_transform(Vector2.ZERO)
+			draw_rect(Rect2(-24,-24,588,1008),Color(flash_color,flash_alpha))
+			normal()
 	if time<notice_until and not menu_open:
 		box(Rect2(51,551,438,46),INK,GOLD)
 		label(tooltip,60,573,420,17,GOLD)
+
+func draw_particles():
+	for pt in particles:
+		var u=clampf(pt.age/pt.life,0.,1.)
+		var fade=1.-u*u
+		if fade<=.02:continue
+		var c=Color(pt.tint,fade)
+		if pt.kind=="foam":
+			var r=pt.size*(1.-u*.32)
+			draw_circle(pt.p,r,Color(Color("4eeef2"),fade*.30))
+			draw_circle(pt.p,r*.78,Color(pt.tint,fade*.76))
+			if r>3.0:
+				draw_circle(pt.p+Vector2(-r*.22,-r*.24),r*.30,Color(Color.WHITE,fade*.82))
+		elif pt.kind=="droplet":
+			var vel=pt.v.normalized() if pt.v.length_squared()>.01 else Vector2.UP
+			var tail=pt.size*(2.0+pt.v.length()*.026)*fade
+			draw_line(pt.p,pt.p-vel*tail,Color(Color("ecfeff").lerp(pt.tint,.35),fade*.85),maxf(1.4,pt.size*.7*fade),true)
+			draw_circle(pt.p,maxf(1.1,pt.size*.42*fade),Color(Color.WHITE,fade*.9))
+		elif pt.kind=="shard":
+			var s=pt.size*(1.-u*.35)
+			var v0=pt.p+Vector2(0,-s*1.4).rotated(pt.rot)
+			var v1=pt.p+Vector2(s*.75,0).rotated(pt.rot)
+			var v2=pt.p+Vector2(0,s*1.4).rotated(pt.rot)
+			var v3=pt.p+Vector2(-s*.75,0).rotated(pt.rot)
+			draw_colored_polygon(PackedVector2Array([v0,v1,v2,v3]),c)
+		else:
+			var vel=pt.v.normalized() if pt.v.length_squared()>.01 else Vector2.UP
+			var len_s=pt.size*(1.8+pt.v.length()*.022)*fade
+			draw_line(pt.p,pt.p-vel*len_s,c,maxf(1.2,pt.size*.55*fade),true)
 
 func draw_top():
 	var dev=rules.dev()
@@ -569,7 +1013,7 @@ func draw_top():
 		text=rolled(g.score,after.score,after.g.score,u)
 		bar=lerpf(bar,clampf(after.g.score/g.goal,0.,1.),u)
 	var wide=clampf(NUM.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,43).x,30.,153.)
-	draw_set_transform(Vector2(33,171),0.,Vector2(1.,1.+.23*glow*glow))
+	xform(Vector2(33,171),0.,Vector2(1.,1.+.23*glow*glow))
 	label(text,0,0,wide+2,43,CREAM.lerp(GOLD,glow),NUM)
 	normal()
 	label("/ "+state.goal,43+wide,176,251-wide,18,CREAM,latin,HORIZONTAL_ALIGNMENT_LEFT)
@@ -603,17 +1047,25 @@ func draw_tools():
 		var hit=exp(-8.*a)*sin(18.*a)*motion
 		var s=1.+.24*hit
 		var tilt=hit*.155*(-1 if i%2 else 1)
-		draw_set_transform(pos-Vector2(0,10*hit),tilt,Vector2(s,1.+.13*hit))
+		xform(pos-Vector2(0,10*hit),tilt,Vector2(s,1.+.13*hit))
 		var r=Rect2(-side*.5,-33,side,66)
 		if key:
-			var color=[LIGHT,BLUE,Color("dcafff"),GOLD][int(meta.quality[key])]
-			box(r,Color("0b2334"),Color(color,.38),9)
+			var color=gear_tone(key)
+			box(r,Color("071c2c").lerp(color,.065),Color(color,.45),9)
+			var lit=1.0
 			if a<.33 and not prefs.calm:
+				var u=clampf(a/.33,0.,1.)
+				var fade=1.-u
+				draw_circle(Vector2.ZERO,side*(.36+.16*u),Color(color.lerp(CREAM,.35),.24*fade))
+				draw_arc(Vector2.ZERO,side*(.34+.32*(1.-fade*fade)),0.,TAU,36,Color(color.lerp(CREAM,.55),.75*fade),2.2*fade,true)
 				Impact.sparks(self,Vector2(0,-17),a,color,7,32.)
-				draw_rect(r.grow(2),Color(GOLD,1.-a/.33),false,2.,true)
-			var stamp=svg("item"+key,engravings.gears[key])
-			draw_texture_rect(stamp,r.grow(-8),false)
-			if g.finish.has(key):jewel(Vector2(0,28),5,MINT)
+				lit=1.+.35*fade*fade
+			var extent=Vector2.ONE*(side-10)
+			draw_texture_rect(gear_texture(key),Rect2(-extent*.5,extent),false,Color(lit,lit,lit))
+			if g.finish.has(key):
+				var pin=Vector2(side*.5-5,-27)
+				draw_circle(pin,6,INK)
+				jewel(pin,5,MINT)
 		else:
 			draw_circle(Vector2.ZERO,24,Color("061a2bb0"),true,-1.,true)
 			draw_arc(Vector2.ZERO,24.,0.,TAU,64,Color("2a4959"),1.,true)
@@ -640,20 +1092,22 @@ func draw_score():
 	if phase in ["crest","collect"]:
 		caption="本手得分  ·  "+meta.hands[int(hand.h)][0]
 		if hand.crest:caption+="  ·  破浪"
-		Impact.total(self,hand.total,time-digits_time,result_tier)
+		var as_age=(time-aftershock_time) if aftershock_time>=0. else -9.
+		Impact.total(self,hand.total,time-digits_time,result_tier,maxf(peak_heat,score_heat if not prefs.calm else 0.),as_age)
 	elif phase in ["score","windup"]:
 		var current=beat if beat else visual_beats[0]
 		var prev=previous_beat if previous_beat else current
 		caption=current.name+"   "+current.get("add","")
 		if current.get("count",1)>1:caption+="   ·   合并播放 %d 步"%current["count"]
 		var a=time-pulse_time
-		var wind=clampf((time-since)/(next_step-since),0.,1.) if phase=="windup" else 0.
+		var wind=clampf((time-since)/maxf(.001,next_step-since),0.,1.) if phase=="windup" else 0.
 		var fraction=clampf(a/.066,0.,1.)
 		var left=rolled(prev.a,current.left,current.a,fraction)
 		var right=rolled(prev.b,current.right,current.b,fraction)
-		Impact.factor(self,left,-1,step_index==1 or current.a!=prev.a,a,wind)
-		Impact.factor(self,right,1,step_index==1 or current.b!=prev.b,a,wind)
-		label("×",250,475,40,roundi(31+10*wind),GOLD,NUM)
+		var h_show=score_heat if not prefs.calm else 0.
+		Impact.factor(self,left,-1,step_index==1 or current.a!=prev.a,a,wind,h_show,current_surge)
+		Impact.factor(self,right,1,step_index==1 or current.b!=prev.b,a,wind,h_show,current_surge)
+		label("×",250,475,40,roundi(31+10*wind+6.*h_show),GOLD.lerp(CREAM,wind*.5),NUM)
 	elif preview:
 		var title=meta.hands[int(preview.h)][0]
 		label(title,35,467,158,26,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
@@ -770,7 +1224,7 @@ func draw_card(id):
 	var w=c.w
 	var left=-w*.5
 	var r=Rect2(left,-63,w,126)
-	draw_set_transform(position_on_table,angle,Vector2(squeeze*maxf(flip,.03),squeeze))
+	xform(position_on_table,angle,Vector2(squeeze*maxf(flip,.03),squeeze))
 	var f=int(card.foil)
 	var ink=RED if card.s in [1.,3.] else DARK
 	var col=[Color("fcf2d7"),Color("d5e4ed"),Color("ffe4a3"),Color("e1f8ed"),Color("e9faff"),Color("b4eae8"),Color("ffcab0")][f]
@@ -811,7 +1265,7 @@ func draw_card(id):
 		else:rule(Vector2(-left-16,-51),Vector2(-left-6,-51),INK,2.)
 	if fade<1.:box(r,Color(INK,1.-fade),Color.TRANSPARENT,10)
 	if staged and hit<.22:
-		Impact.card_hit(self,hit,w,GOLD)
+		Impact.card_hit(self,hit,w,GOLD,score_heat if not prefs.calm else 0.)
 	elif selected and not prefs.calm and phase=="idle" and time-c.tapped<.16:
 		var u=(time-c.tapped)/.16
 		var p=Vector2(left+9+(w-18)*u,58)

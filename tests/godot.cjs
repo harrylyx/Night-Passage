@@ -16,8 +16,10 @@ function session(developer=false){
 test('packaged Godot rules track the original rules, journal and session',()=>{
   assert.equal(source,['rules/fleet.js','rules/journal.js','tools/godot/session.js'].map(read).join('\n'))
   assert.equal(devSource,"const NIGHT_DEVELOPER = true;\n"+[withTrials(read('rules/fleet.js')),read('rules/journal.js'),read('tools/godot/session.js')].join('\n'))
-  const art=JSON.parse(read('godot/assets/engravings.json'))
-  assert.deepEqual(Object.keys(art.gears),Object.keys(F.relics))
+  const meta = session()('init','',false).meta
+  assert.deepEqual(meta.quality,F.quality)
+  assert.deepEqual(meta.qualities,F.qualities)
+  assert.deepEqual(Object.keys(meta.relics),Object.keys(F.relics))
 })
 test('a complete 24 stage campaign with a save and restore at every port',()=>{
   let send=session(),r=send('init','',false)
@@ -187,4 +189,111 @@ test('shop categories are disjoint and preserve every valid stock slot',()=>{
   const upgrade=send('buy',j)
   assert.equal(upgrade.g.levels[h],current.g.levels[h]+1)
   assert.equal(upgrade.g.stock[j],null)
+})
+
+test('gear locks are free and survive reroll, save, travel, and a different shelf layout',()=>{
+  for(const developer of [false,true]){
+    let send=session(developer)
+    send('init','',false)
+    send('play',[3,16,29,11,24],false)
+    const port=send('store')
+    const slots=port.shop.stockGroups.relic
+    const lock=(i,on)=>send('lockGear',i,port.g.stock[i].k,on)
+    for(const i of [port.shop.stockGroups.foil[0],port.shop.stockGroups.lesson[0]])assert.ok(lock(i,true).error)
+    assert.ok(send('lockGear',0,'stale',true).error)
+    assert.ok(send('lockGear',0,port.g.stock[0].k,1).error)
+    let r
+    for(const i of slots)r=lock(i,true)
+    assert.equal(r.shop.locked,6)
+    assert.ok(lock(0,true).error)
+    assert.ok(send('reroll').error)
+    assert.equal(lock(1,false).shop.locked,5)
+    r=send('reroll')
+    assert.equal(r.g.coins,port.g.coins-port.shop.refresh)
+    assert.equal(r.g.stats.rerolls,1)
+    const expected=slots.filter(i=>i!==1).map(i=>({...port.g.stock[i],locked:true}))
+    const checkLocks=state=>{
+      assert.deepEqual(state.g.stock.filter(it=>it?.locked),expected)
+      assert.equal(new Set(state.g.stock.filter(it=>it?.type==='relic').map(it=>it.k)).size,6)
+    }
+    checkLocks(r)
+    send=session(developer)
+    checkLocks(send('init',r.save,false))
+    const trip=send('next','skip')
+    assert.ok(!trip.error)
+    assert.ok(lock(0,false).error)
+    send=session(developer)
+    const restored=send('init',trip.save,false)
+    assert.deepEqual(restored.g,trip.g)
+    // At the next port another deep sea slot replaces a legacy one, with no card offer.
+    const g=restored.g
+    g.status='won'
+    g.last=0
+    g.coins=50
+    g.deck.forEach(c=>c.foil=1)
+    send('init',JSON.stringify({g}),false)
+    const next=send('store')
+    checkLocks(next)
+    assert.equal(next.shop.stockGroups.foil.length,0)
+    const bought=send('buy',0)
+    assert.equal(bought.shop.locked,4)
+    assert.equal(bought.g.coins,50-expected[0].price)
+    assert.ok(lock(0,false).error)
+    const again=send('reroll')
+    assert.ok(!again.g.stock.some(it=>it?.k===expected[0].k))
+    assert.equal(send('new','CLEAN',0,0,false).g.stock.length,0)
+  }
+})
+
+test('locked offers clear when equipped elsewhere and never change the subsequent deal',()=>{
+  const g=F.start('LUNA10')
+  F.play(g,[3,16,29,11,24])
+  F.store(g)
+  const other=structuredClone(g)
+  assert.ok(F.lockGear(g,0,g.stock[0].k,true))
+  for(const game of [g,other]){
+    F.reroll(game)
+    F.next(game)
+  }
+  assert.deepEqual(g.hand,other.hand)
+  assert.deepEqual(g.stack,other.stack)
+  const send=session(true)
+  g.status='won'
+  g.last=0
+  send('init',JSON.stringify({g}),false)
+  const current=send('store')
+  const key=current.g.stock[0].k
+  const fitted=send('tryGear',key,true)
+  assert.equal(fitted.shop.locked,0)
+  assert.equal(fitted.g.stock[0],null)
+})
+
+test('single-card offer preview is free, even with no repairs left, and uses the real offer price',()=>{
+  const g=F.start('LUNA10',5)
+  g.status='won'
+  g.last=0
+  g.coins=10
+  g.repairs=F.repairs(g)
+  g.deck[1].foil=2
+  const send=session()
+  send('init',JSON.stringify({g}),false)
+  const before=send('store')
+  const slot=before.shop.stockGroups.foil[0]
+  const offer=before.g.stock[slot]
+  assert.ok(send('yardPreview','offer',1,slot).error)
+  assert.ok(send('yardPreview','offer',0,0).error)
+  assert.ok(send('yardPreview','enchant',0,offer.k).error)
+  const preview=send('yardPreview','offer',0,slot)
+  assert.equal(preview.save,undefined)
+  assert.equal(preview.yard.before.foil,0)
+  assert.equal(preview.yard.after.foil,offer.k)
+  assert.equal(preview.yard.fee,offer.price)
+  assert.equal(preview.yard.remaining,0)
+  const result=send('buy',slot,0)
+  assert.deepEqual(result.g.deck[0],preview.yard.after)
+  assert.equal(result.g.coins,before.g.coins-offer.price)
+  assert.equal(result.g.repairs,g.repairs)
+  assert.equal(result.g.edits,0)
+  assert.ok(send('buy',slot,2).error)
+  assert.deepEqual(session()('init',result.save,false).g,result.g)
 })

@@ -3,11 +3,13 @@
 .workbuddy/
 .wbapp_*
 node_modules/
+.venv/
 tests/captures/
-sim/report/
 *.zip
 *.mp4
 *.webm
 *.m4a
 /build/
+/dist/
+/dist-dev/
 /output/

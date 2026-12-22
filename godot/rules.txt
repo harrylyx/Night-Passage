@@ -57,13 +57,13 @@ const Fleet = (() => {
     ink:['墨鱼',6,'每剩 5 金币，倍率 +3（最多 +30）','bottle'],
     coin:['金币',5,'每次过关多赚 3 金币','helm'],
     wind:['风铃',7,'顺风花色计分时，额外积攒 1 潮能','bell'],
-    echo:['回声螺',8,'计分牌镀层效果再触发一次','shell']
+    echo:['回声螺',8,'计分时，单牌加成再触发一次','shell']
   };
   hands.push(['五条',120,10,45,4,'五张相同点数，需改造牌库']);
   hands.push(['同花葫芦',145,13,45,4,'同花色的三条加一对'],['同花五条',175,16,55,5,'同花色的五条']);
   // The first 24 instruments retain the original market sequence for saved voyages.
   const arsenal = {
-    phantom:['幽灵船',7,'本段首张弃牌每手追加计分，镀层与顺风有效'],
+    phantom:['幽灵船',7,'本段首张弃牌每手追加计分，单牌加成与顺风有效'],
     furnace:['深海熔炉',7,'本局每抛掉 1 张牌，倍率永久 +6'],
     siren:['海妖之歌',6,'每留 1 张红桃在手，倍率 ×1.65'],
     dice:['赌徒罗盘',7,'每手各半机会倍率 ×4 或 ×0.5，选牌不改变结果'],
@@ -74,9 +74,9 @@ const Fleet = (() => {
     net:['拖网',5,'本段每弃一张牌，点数 +12'],
     bottle:['漂流瓶',5,'每次弃掉至少 3 张同花色牌，积 2 格潮能'],
     lantern:['引魂灯',6,'每留 1 张 K 或 Q 在手，点数 +55'],
-    ice:['冰舱',6,'留在手中的每张镀层牌，倍率 ×1.6'],
-    seal:['海豹',6,'最后一张计分牌再加点并触发镀层一次'],
-    twins:['双生鱼',8,'每张计分的 2～6 点牌再加点并触发镀层一次'],
+    ice:['冰舱',6,'每留一张有单牌加成的牌，倍率 ×1.6'],
+    seal:['海豹',6,'最后一张计分牌再加点并触发一次单牌加成'],
+    twins:['双生鱼',8,'每张计分的 2～6 点牌再加点并触发一次单牌加成'],
     surge:['浪涌',6,'本手获得至少 2 潮能，倍率 ×2.5'],
     geyser:['海底泉',6,'本手结算后潮能蓄满，倍率 ×3'],
     foam:['浪花',4,'每张顺风计分牌额外积 1 格潮能'],
@@ -93,7 +93,7 @@ const Fleet = (() => {
     coinflip:['破釜',5,'金币不超过 4，倍率 ×3'],
     barrel:['火药桶',5,'本段最后一次出牌，倍率 ×4'],
     flag:['黑帆',6,'每少于 52 张牌 1 张，点数 +12'],
-    glass:['彩窗',6,'每张参与计分的镀层牌，倍率 ×1.6'],
+    glass:['彩窗',6,'每张带单牌加成的牌计分时，倍率 ×1.6'],
     rudder:['尾舵',5,'本手打出 5 张时，非计分牌每张倍率 +10'],
     dock:['干船坞',5,'本局每完成一次船坞改造，倍率 +3'],
     harpoon:['捕鲸叉',7,'四张连续点数也算顺子，顺子及同花顺每张 +32 点'],
@@ -170,13 +170,13 @@ const Fleet = (() => {
   };
   const builds=[
     ['钢 K 留手','先买王座，再用海妖之歌过渡。给红桃 K 加淬钢和赤印，复刻后留手。接舷索移到王座左侧，领航镜放队尾。','sovereign siren chorus relay beacon'],
-    ['月后留手','保留多张 Q，先加倍率再乘算。镀海盐，配淬钢。','empress chorus lantern ice pearl'],
+    ['月后留手','保留多张 Q，先加倍率再乘算。给 Q 加海盐，再配淬钢。','empress chorus lantern ice pearl'],
     ['黑夜高牌','把红牌打掉或弃掉，只留黑牌。高牌和对子都能吃到珍珠。','blackout pearl habit helm anchor'],
     ['肖像连拍','接舷索移到礼炮左侧。先点带晶玻和赤印的人头牌，让它连续计分。','portrait salute ball relay crown'],
     ['王室巡游','用海王冠和双星打人头对子。复刻同花色的 K、Q，冲同花五条。','crown duet court ball astrolabe'],
     ['全员假面','用双生鱼重复触发 2、3、5 的螺旋星。戴上面具后再叠加人头牌效果。','sequence twins masks portrait ball'],
     ['镜像复制','先买灯塔。接舷索移到灯塔左侧，让领航镜也复制灯塔。锁链放最后。','light mirage relay beacon chain'],
-    ['拓印扩牌','压舱石过渡。首手单出带镀层的牌，拓印后再打，配合珍珠。','ballast press hull glass pearl'],
+    ['拓印扩牌','压舱石过渡。首手单出带单牌加成的牌，拓印后再打，配合珍珠。','ballast press hull glass pearl'],
     ['礁岩高牌','把杂牌强化为礁岩，每手带一张礁岩触发石堤翻倍。','light reef ballast fisher flag'],
     ['碎晶爆发','先选晶玻牌，让礼炮重触发。满帆让杂牌也能触发晶玻。碎裂后碎晶灯成长。','light salute seal fracture splash'],
     ['吞噬献祭','先用熔炉，进港抛掉人头牌。后期用虹吸管吸收强化。','furnace dock shrine flag siphon'],
@@ -190,7 +190,7 @@ const Fleet = (() => {
     ['换型登塔','先多打高牌垫底，再轮换其他牌型，避开使用次数最多的牌型。','tower knot maps chart compass'],
     ['平民成长','少弃牌，多打无人头牌的小牌型，累积加成。','humble steady shoal twins hook'],
     ['弃牌研习','把想升级的牌型留给首次弃牌。其余弃牌找人头或船邮目标。','drum net ashes mail bounty'],
-    ['末手突袭','多出牌积累倍率，最后一手让镀层再触发。','albatross raider barrel cadence encore'],
+    ['末手突袭','多出牌积累倍率，最后一手让单牌加成再触发。','albatross raider barrel cadence encore'],
     ['存款利息','留足本金，方块赚金币。金币多时用金库乘算。','diamond ink coin chest broker'],
     ['出售与换货','养陈酿桶提高售价，再卖出换船具。换货也能成长。','cask auction trade reroute wreck'],
     ['空仓速航','主装空仓和飞剪船，走捷径成长。其余三件按需过渡，不必装满。','empty shortcut ration coinflip barrel'],
@@ -200,7 +200,7 @@ const Fleet = (() => {
     ['潮能破浪','乘风消耗潮能，靠琉璃瓶加点。快满时打顺风牌，乘风后补满触发海底泉。','heart surge jar wind geyser'],
     ['顺风红帆','先打红色牌加倍率，利用顺风和浪花多积潮能。后期可把铜钟换成琉璃瓶补点。','shells sail bell foam flare'],
     ['中段三条','复刻 7、8、9 做三条，带两张杂牌一起打，给尾舵加倍率。','reefstone sharkfin rudder shark rope'],
-    ['弃牌幽灵','先弃一张有镀层的牌，用战鼓加倍率。再弃同花色牌积潮能，乘风养琉璃瓶。','drum phantom echo jar bottle']
+    ['弃牌幽灵','先弃一张有单牌加成的牌，用战鼓加倍率。再弃同花色牌积潮能，乘风养琉璃瓶。','drum phantom echo jar bottle']
   ].map(([name,tip,keys])=>({name,tip,keys:keys.split(' ')}));
   Object.assign(relics,specials);
   // Quality describes how a tool changes the build, not its price or power.
@@ -227,7 +227,7 @@ const Fleet = (() => {
     ['海盗号','每场风暴后可免费领一件随机船具',3],
     ['幽灵号','移除所有 2、3、4，目标 +12%，少一次弃牌',6],
     ['风暴号','顺风潮能翻倍，目标提高 25%',12],
-    ['黄金号','没有利息，船具、镀层与换货便宜 1 金币',18]
+    ['黄金号','没有利息，船具、随机单牌加成与换货便宜 1 金币',18]
   ];
   // Keep the old numeric IDs so existing voyages and records retain their difficulty.
   const modes=[['常规',1,'标准航程'],['险海',1.45,'前三海域目标 +21% / 29% / 37%，之后 +45%，特殊风暴'],['深渊',1.85,'前三海域目标 +40% / 55% / 70%，之后 +85%，特殊风暴，少一次弃牌'],['劲风',1.18,'目标 +18%，常规风暴']];
@@ -238,7 +238,7 @@ const Fleet = (() => {
   ];
   const extraStorms=[
     ['silence','静海','本段不能乘风，仍可换弃牌'],
-    ['rust','锈雨','本段所有镀层失效'],
+    ['rust','锈雨','本段单牌加成失效'],
     ['lock','涡旋','前两手不能打出上段过关牌型'],
     ['tax','海关','每次出牌前按持有金币扣倍率，最多减半']
   ];
@@ -293,9 +293,9 @@ const Fleet = (() => {
     g.coins-=n;
     if(n&&g.coins===0)g.broke++;
   }
-  const foils = [['素面',''],['镀银','+50 点数'],['鎏金','+10 倍率'],['极光','×1.5 倍率']];
+  const foils = [['素面',''],['镀银','点数 +50'],['鎏金','倍率 +10'],['极光','倍率 ×1.5']];
   // An inscription occupies the same single slot as a metallic finish.
-  foils.push(['海盐','留在手中 ×1.25'],['潮印','弃掉时 +1 潮能'],['星火','计分时每次 +4 倍率，逐手成长']);
+  foils.push(['海盐','留在手中时，倍率 ×1.25'],['潮印','弃掉这张牌时，潮能 +1'],['星火','计分时倍率 +4，每计分一手再多加 4']);
   const hash = seed => Array.from(seed).reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);
   function rnd(g) {
     g.rng = (g.rng+0x6d2b79f5)>>>0;
@@ -342,7 +342,9 @@ const Fleet = (() => {
     if(g.items.includes('raider')){g.throws=0;g.plays+=3;}
     g.penalty='';g.discards=0;g.dumped=[];g.eventDone=false;g.repairs=0;delete g.dyes;g.pack=false;g.crate=false;g.bonus=false;
     g.hand=[]; g.stack=shuffle(g,g.deck.map(c=>c.id));
-    g.receipt=null;g.score=0;g.round=0;g.last=null;g.win=null;g.stock=[];g.refresh=5;
+    g.receipt=null;g.score=0;g.round=0;g.last=null;g.win=null;g.refresh=5;
+    // Keep the positions of reserved offers through the voyage, including empty slots.
+    g.stock=g.stock?.some(it=>it?.locked)?g.stock.map(it=>it?.locked?it:null):[];
     refill(g);
     return g;
   }
@@ -357,7 +359,7 @@ const Fleet = (() => {
   }
   const tempers=[['清除强化','恢复原牌'],['淬钢','留手 ×1.5'],['晶玻','计分 ×2，每手有 1/4 概率碎裂，24 张保底'],['福贝','每次计分独立抽取 1/5 加 20 倍率和 1/12 赚 8 金币'],['万彩','可配合任意花色组成同花'],['礁岩','不参与牌型、花色和点数判定，打出总计分 +60 点'],['金砂','过关时留手赚 3 金币'],['铅芯','每次计分 +35 点数'],['赤铜','每次计分 +5 倍率']];
   const marks=[['清除印记','保留强化'],['赤印','出牌计分或留手再触发一次'],['金印','每次出牌计分赚 2 金币'],['蓝印','过关留手时过关牌型升一级'],['紫印','弃掉时获得随机航令，最多存两份']];
-  const scrolls=[['引潮','立刻获得 3 格潮能'],['增援','本段出牌次数 +1'],['整备','本段弃牌次数 +2'],['星课','选牌后使用，选中牌型永久升一级'],['点金','选一张牌，镀层替换为鎏金'],['幻影','选一张牌，永久复刻到牌库，下段可摸到'],['风契','消耗 2 金币，使下次出牌倍率 ×3']];
+  const scrolls=[['引潮','立刻获得 3 格潮能'],['增援','本段出牌次数 +1'],['整备','本段弃牌次数 +2'],['星课','选牌后使用，选中牌型永久升一级'],['点金','给一张牌换上鎏金，计分时倍率 +10'],['幻影','选一张牌，永久复刻到牌库，下段可摸到'],['风契','消耗 2 金币，使下次出牌倍率 ×3']];
   const stone=c=>c.temper===5;
   const face=(g,c)=>!stone(c)&&(g.items.includes('masks')||c.r>=11&&c.r<=13);
   const mailRank=g=>2+Math.floor(draw(g,'mail')*13);
@@ -736,14 +738,31 @@ const Fleet = (() => {
     }else if(!g.plays||stranded(g))g.status='lost';
     return p;
   }
+  function lockGear(g,i,key,locked){
+    const it=g.stock[i];
+    if(g.status!=='store'||!Number.isInteger(i)||it?.type!=='relic'||it.k!==key||
+      typeof locked!=='boolean'||!!it.locked===locked||g.items.includes(key))return false;
+    if(locked)it.locked=true;
+    else delete it.locked;
+    return true;
+  }
   function stock(g){
-    const ks=shuffle(g,legacy.filter(k=>!g.items.includes(k)));
+    // Three positions on either side of lessons and the optional card offer.
+    // Preserve the shuffle's RNG consumption even if a legacy item is locked.
+    const reserved=new Map();
+    const taken=new Set(g.items);
+    g.stock.forEach((it,i)=>{
+      if(it?.type!=='relic'||!it.locked||taken.has(it.k))return;
+      reserved.set(i<3?i:i-g.stock.length,it);
+      taken.add(it.k);
+    });
+    const ks=shuffle(g,legacy.filter(k=>!g.items.includes(k))).filter(k=>!taken.has(k));
     g.stock=ks.slice(0,3).map(k=>({type:'relic',k,price:relics[k][1]}));
     const h=shuffle(g,hands.slice(0,9).map((_,i)=>i).filter(i=>i!==g.last))[0];
     for(const k of [g.last,h])g.stock.push({type:'lesson',k,price:3});
     let f=1+Math.floor(rnd(g)*3);
     if(g.deck.some(c=>!c.foil))g.stock.push({type:'foil',k:f,price:f+2});
-    const pool=Object.keys(arsenal).filter(k=>!g.items.includes(k));
+    const pool=Object.keys(arsenal).filter(k=>!taken.has(k));
     const picks=[];
     const slots=g.leg<2?2:g.leg<5?3:4;
     for(let i=0;i<slots;i++){
@@ -752,16 +771,17 @@ const Fleet = (() => {
       const item={type:'relic',k,price:relics[k][1]};
       if(i<2)g.stock.push(item);else g.stock[4-i]=item;
     }
-    const special=choose(g,'special'+g.refresh,Object.keys(specials).filter(k=>!g.items.includes(k)));
+    const special=choose(g,'special'+g.refresh,Object.keys(specials).filter(k=>!taken.has(k)));
     g.stock.push({type:'relic',k:special,price:relics[special][1]});
     for(const item of g.stock)if(item.type!=='lesson')item.price=price(g,item.price);
+    for(const [i,it] of reserved)g.stock[i<0?g.stock.length+i:i]=it;
   }
   function store(g){
     if(!['won','victory'].includes(g.status))return false;
     g.status='store';stock(g);return true;
   }
   function reroll(g){
-    if(g.status!=='store'||g.coins<refreshCost(g))return false;
+    if(g.status!=='store'||g.coins<refreshCost(g)||g.stock.filter(it=>it?.locked).length===6)return false;
     spend(g,refreshCost(g));g.refresh++;g.stats.rerolls=(g.stats.rerolls||0)+1;stock(g);return true;
   }
   function buy(g,i,cardID){
@@ -907,7 +927,7 @@ const Fleet = (() => {
     if(g.status!=='play'||g.tide<2)return false;
     g.tide-=2;g.used+=2;g.throws++;return true;
   }
-  return {steadyBonus,licenses,license,capacity,repairs,refreshCost,polish,builds,specials,canUse,scrolls,useScroll,marks,tempers,mailRank,resale,resolve,qualities,quality,curated,support,rigging,refitShip,arsenal,ships,modes,storms,stormRule,events,eventId,encounter,costs,cap,price,gifts,supply,target,upgrade,rescue,yardCost,yard,suits,suitsCN,rank,fmt,hands,targets,ports,hazards,relics,foils,start,port,base,pattern,preview,earnings,play,discard,discardError,store,reroll,buy,sell,shift,next,navigate};
+  return {steadyBonus,licenses,license,capacity,repairs,refreshCost,lockGear,polish,builds,specials,canUse,scrolls,useScroll,marks,tempers,mailRank,resale,resolve,qualities,quality,curated,support,rigging,refitShip,arsenal,ships,modes,storms,stormRule,events,eventId,encounter,costs,cap,price,gifts,supply,target,upgrade,rescue,yardCost,yard,suits,suitsCN,rank,fmt,hands,targets,ports,hazards,relics,foils,start,port,base,pattern,preview,earnings,play,discard,discardError,store,reroll,buy,sell,shift,next,navigate};
 })();
 if(typeof module!=='undefined')module.exports=Fleet;
 
@@ -1022,7 +1042,7 @@ const respond = (() => {
   const developer = typeof NIGHT_DEVELOPER !== 'undefined' && NIGHT_DEVELOPER === true
   let g, journal, last, prefs, practice
   const meta = Object.fromEntries('relics quality hands ships ports modes suitsCN foils tempers marks scrolls builds licenses rigging events costs qualities'.split(' ').map(k=>[k,F[k]]))
-  const actions = new Set('play discard shift navigate useScroll buy sell store polish license refitShip next supply yard encounter reroll'.split(' '))
+  const actions = new Set('play discard shift navigate useScroll buy sell store polish license refitShip next supply yard encounter reroll lockGear'.split(' '))
   const formatHand = p => p && {...p,total:F.fmt(p.points),steps:p.steps.map(s=>({...s,left:F.fmt(s.a),right:F.fmt(s.b)}))}
   function init(raw,trial){
     let save
@@ -1056,10 +1076,13 @@ const respond = (() => {
   }
   function yardPreview(args) {
     const [type,id,value]=args
-    if(!Object.hasOwn(F.costs,type))return {error:'未知改造'}
+    if(type!=='offer'&&!Object.hasOwn(F.costs,type))return {error:'未知改造'}
     const before=type==='rescue'?F.rescue(g)[id]:g.deck[id]
     const draft=clone(g)
-    if(!F.yard(draft,type,id,value))return {error:'条件不足，请检查金币、牌库与改造次数'}
+    if(type==='offer'){
+      if(!Number.isInteger(value)||draft.stock[value]?.type!=='foil'||!Number.isInteger(id)||!F.buy(draft,value,id))
+        return {error:'请检查金币、加成和所选的牌'}
+    }else if(!F.yard(draft,type,id,value))return {error:'条件不足，请检查金币、牌库与改造次数'}
     const suits=deck=>F.suits.map((_,i)=>deck.filter(c=>c.s===i).length)
     return {yard:{before,after:type==='remove'?null:type==='rescue'||type==='copy'?draft.deck.at(-1):draft.deck[id],
       coins:draft.coins,fee:g.coins-draft.coins,suitsBefore:suits(g.deck),suitsAfter:suits(draft.deck),
@@ -1106,7 +1129,7 @@ const respond = (() => {
     const {log}=journal,p=F.port(g),port=i=>F.ports[i]||'无尽海 '+(i-7)
     const shop=g.status==='store'?{
       stockGroups:Object.fromEntries(['relic','foil','lesson'].map(type=>[type,g.stock.flatMap((item,i)=>item?.type===type?[i]:[])])),
-      refresh:F.refreshCost(g),event:F.eventId(g),rescue:F.rescue(g),gifts:F.gifts(g),repairs:F.repairs(g),
+      refresh:F.refreshCost(g),locked:g.stock.filter(it=>it?.locked).length,event:F.eventId(g),rescue:F.rescue(g),gifts:F.gifts(g),repairs:F.repairs(g),
       yardCosts:Object.fromEntries(Object.keys(F.costs).map(k=>[k,F.yardCost(g,k)])),
       nextStorm:(()=>{const leg=g.leg+(g.leg%3===0?2:1);return F.stormRule(g.weather[Math.floor(leg/3)%g.weather.length],leg)||[]})(),
       routes:['safe','risk','skip'].map(r=>F.fmt(F.target(g,g.leg+(r==='skip'?2:1),r)))

@@ -5,7 +5,7 @@ const respond = (() => {
   const developer = typeof NIGHT_DEVELOPER !== 'undefined' && NIGHT_DEVELOPER === true
   let g, journal, last, prefs, practice
   const meta = Object.fromEntries('relics quality hands ships ports modes suitsCN foils tempers marks scrolls builds licenses rigging events costs qualities'.split(' ').map(k=>[k,F[k]]))
-  const actions = new Set('play discard shift navigate useScroll buy sell store polish license refitShip next supply yard encounter reroll'.split(' '))
+  const actions = new Set('play discard shift navigate useScroll buy sell store polish license refitShip next supply yard encounter reroll lockGear'.split(' '))
   const formatHand = p => p && {...p,total:F.fmt(p.points),steps:p.steps.map(s=>({...s,left:F.fmt(s.a),right:F.fmt(s.b)}))}
   function init(raw,trial){
     let save
@@ -39,10 +39,13 @@ const respond = (() => {
   }
   function yardPreview(args) {
     const [type,id,value]=args
-    if(!Object.hasOwn(F.costs,type))return {error:'未知改造'}
+    if(type!=='offer'&&!Object.hasOwn(F.costs,type))return {error:'未知改造'}
     const before=type==='rescue'?F.rescue(g)[id]:g.deck[id]
     const draft=clone(g)
-    if(!F.yard(draft,type,id,value))return {error:'条件不足，请检查金币、牌库与改造次数'}
+    if(type==='offer'){
+      if(!Number.isInteger(value)||draft.stock[value]?.type!=='foil'||!Number.isInteger(id)||!F.buy(draft,value,id))
+        return {error:'请检查金币、加成和所选的牌'}
+    }else if(!F.yard(draft,type,id,value))return {error:'条件不足，请检查金币、牌库与改造次数'}
     const suits=deck=>F.suits.map((_,i)=>deck.filter(c=>c.s===i).length)
     return {yard:{before,after:type==='remove'?null:type==='rescue'||type==='copy'?draft.deck.at(-1):draft.deck[id],
       coins:draft.coins,fee:g.coins-draft.coins,suitsBefore:suits(g.deck),suitsAfter:suits(draft.deck),
@@ -89,7 +92,7 @@ const respond = (() => {
     const {log}=journal,p=F.port(g),port=i=>F.ports[i]||'无尽海 '+(i-7)
     const shop=g.status==='store'?{
       stockGroups:Object.fromEntries(['relic','foil','lesson'].map(type=>[type,g.stock.flatMap((item,i)=>item?.type===type?[i]:[])])),
-      refresh:F.refreshCost(g),event:F.eventId(g),rescue:F.rescue(g),gifts:F.gifts(g),repairs:F.repairs(g),
+      refresh:F.refreshCost(g),locked:g.stock.filter(it=>it?.locked).length,event:F.eventId(g),rescue:F.rescue(g),gifts:F.gifts(g),repairs:F.repairs(g),
       yardCosts:Object.fromEntries(Object.keys(F.costs).map(k=>[k,F.yardCost(g,k)])),
       nextStorm:(()=>{const leg=g.leg+(g.leg%3===0?2:1);return F.stormRule(g.weather[Math.floor(leg/3)%g.weather.length],leg)||[]})(),
       routes:['safe','risk','skip'].map(r=>F.fmt(F.target(g,g.leg+(r==='skip'?2:1),r)))
