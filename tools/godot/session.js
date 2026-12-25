@@ -13,7 +13,8 @@ const respond = (() => {
     practice=trial===true?'high':trial||false
     if(practice)save=null
     g=save?.g?.v===1 && /^[A-Z0-9]{1,12}$/.test(save.g.seed) ? F.upgrade(save.g) : F.start('LUNA10')
-    prefs={best:0,sort:'rank',sound:true,fast:false,calm:false,water:true,...save?.prefs}
+    const defaultGuide = !(save?.log?.furthest >= 3)
+    prefs={best:0,sort:'rank',sound:true,fast:false,calm:false,water:true,guide:defaultGuide,...save?.prefs}
     last=save?.last || null
     if(practice==='high'){
       Object.assign(g,{leg:45,goal:F.target(g,45),maxLeg:45,rig:3,wave:3,trips:9,items:['twins','glass','coinflip','sharkfin','owl'],coins:0,tide:6,breeze:1})
@@ -58,6 +59,8 @@ const respond = (() => {
       init(...a)
     }else if(op==='tryGear'){
       if(!developer||practice||typeof a[1]!=='boolean'||!F.tryGear(g,a[0],a[1]))return {error:'无法试装，请检查版本、船具与空位'}
+    }else if(op==='devDeck'){
+      if(!developer||practice||!F.devDeck(g,...a))return {error:'无法调整牌组，请检查版本与牌库'}
     }
     else if(op==='peek'){
       const preview=formatHand(F.preview(g,...a))
@@ -81,7 +84,7 @@ const respond = (() => {
       journal.update(g,null,false,true)
       g=F.start(...a);last=null
     }else if(op==='pref'){
-      if(!['sort','sound','fast','calm','water'].includes(a[0]))return {error:'未知设置'}
+      if(!['sort','sound','fast','calm','water','guide'].includes(a[0]))return {error:'未知设置'}
       prefs[a[0]]=a[1]
     }else if(actions.has(op)){
       const result=F[op](g,...a)

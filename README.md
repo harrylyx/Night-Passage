@@ -12,9 +12,9 @@
 
 ## 从源码运行
 
-用 Godot 4.6.3 打开 `godot/project.godot`，安装 Node.js 后运行主场景。Mac 应用内置规则程序，玩家无需安装开发工具。
+用 Godot 4.5 打开 `godot/project.godot`，安装 Node.js 后运行主场景。Mac 应用内置规则程序，玩家无需安装开发工具。
 
-在 macOS 安装 Xcode 命令行工具、Node.js、Godot 4.6.3 和匹配的导出模板后，从项目根目录执行以下命令。
+在 macOS 安装 Xcode 命令行工具、Node.js、Godot 4.5 和匹配的导出模板后，从项目根目录执行以下命令。
 
 ```sh
 bash tools/godot/build.sh
@@ -24,7 +24,7 @@ bash tools/godot/build.sh
 
 ## 项目结构
 
-- `godot/`：Godot 4.6.3 客户端（`table.gd`、`pages.gd`、`paint.gd`、`impact.gd`、`tide.gdshader`、`sound.gd`、120 件船具矢量绘制、字体、音效与冒烟检查 `check.gd`）。
+- `godot/`：Godot 4.5 客户端（`table.gd`、`pages.gd`、`paint.gd`、`impact.gd`、`tide.gdshader`、`sound.gd`、120 件船具矢量绘制、字体、音效与冒烟检查 `check.gd`）。
 - `rules/`：游戏规则源（`fleet.js`、`journal.js`、`developer.cjs`）。改动后运行 `node tools/godot/assets.cjs` 同步生成 `godot/rules.txt` 与 `godot/rules-dev.txt`。
 - `tools/godot/`：构建脚本、规则打包、macOS JavaScriptCore 宿主与字体子集工具（可用 `.venv/bin/python tools/godot/fonts.py --check` 检查缺字）。
 - `tests/`：核心规则与 Godot 协议/Web 回归测试。

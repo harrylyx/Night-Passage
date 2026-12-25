@@ -7,11 +7,11 @@ const BANK = .18
 const CENTER = Vector2(270,474)
 const MULT = Color("ffac7e")
 
-static func seat(index,count,width,played):
+static func seat(index,count,width,played,played_y:=682.0,reserve_y:=838.0):
 	var spacing=minf(122. if played else 78.,496./count)
 	var lane=index-(count-1)*.5
 	var size=minf(1. if played else .63,(spacing-7.)/width)
-	var y=682.+lane*lane*2.5 if played else 838.
+	var y=played_y+lane*lane*2.5 if played else reserve_y
 	return Transform2D(lane*.025 if played else 0.,Vector2.ONE*size,0.,Vector2(270.+lane*spacing,y))
 
 static func pose(rest,seat_pose,age,index,hit,leave):
@@ -120,9 +120,15 @@ static func wave_crests(t,rect: Rect2,clock: float,heat: float,m_scale: float):
 			poly.append(pt)
 		poly.append(Vector2(rect.end.x,base_y+4.))
 		var fill=deep_teal.lerp(bright_cyan,.18 if back else .42)
+		if power>=.72:
+			var over=clampf((power-.72)/.28,0.,1.)
+			fill=fill.lerp(Color("e4a8ff") if back else Color("ffd980"),over*.34)
 		t.draw_colored_polygon(poly,Color(fill,(.15 if back else .20)+intensity*(.14 if back else .22)))
 		# Tapered woodblock crest stroke along the upper ridge.
 		var edge_col=frost.lerp(gold,smoothstep(.65,1.,power)*.28) if not back else bright_cyan.lerp(frost,.45)
+		if power>=.72:
+			var over2=clampf((power-.72)/.28,0.,1.)
+			edge_col=edge_col.lerp(Color("e4a8ff") if back else Color.WHITE,over2*.55)
 		for i in segs:
 			var u=(float(i)+.5)/float(segs)
 			var taper=pow(sin(u*PI),.75)
@@ -135,7 +141,7 @@ static func wave_crests(t,rect: Rect2,clock: float,heat: float,m_scale: float):
 				if top_pts[i].y<top_pts[i-1].y and top_pts[i].y<=top_pts[i+1].y:
 					var p0=top_pts[i]
 					var dir_x=1. if i%8==0 else -1.
-					var reach=lerpf(10.,28.,intensity)
+					var reach=lerpf(10.,34.,intensity)
 					var curl_pts=PackedVector2Array([
 						p0+Vector2(-dir_x*4.,1.),
 						p0+Vector2(dir_x*reach*.45,-reach*.42),
@@ -235,7 +241,11 @@ static func factor(t,text,side,hit,age,wind,heat:=0.0,surge:=1.0):
 	if hit and age<.12 and (h>.35 or surge>=1.5):
 		var j=(1.-age/.12)*(2.+4.5*h)
 		jitter=Vector2(sin(age*290.+side),cos(age*340.))*j
-	var p=CENTER+Vector2(side*distance,-5.*pulse+3.*wind)+jitter
+	if h>=.72:
+		var buzz=(h-.72)*7.0
+		jitter+=Vector2(sin(t.display_clock*95.+side),cos(t.display_clock*112.))*buzz
+	var center=t.score_center() if t.has_method("score_center") else CENTER
+	var p=center+Vector2(side*distance,-5.*pulse+3.*wind)+jitter
 	t.xform(p,0.,scale)
 	var x=-184 if side<0 else 0
 	var align=HORIZONTAL_ALIGNMENT_RIGHT if side<0 else HORIZONTAL_ALIGNMENT_LEFT
@@ -262,7 +272,8 @@ static func total(t,text,age,tier,heat:=0.0,aftershock_age:=-9.0):
 	var scale=Vector2(1.+push*force,1.-.12*push+.19*exp(-13.*a)*sin(32.*a))*fit*pop
 	var extent=width*.5*scale.x
 	var tilt=sin(55.*a)*exp(-17.*a)*(.012*tier+.014*h)
-	var pos=CENTER+Vector2(0,5.*push)
+	var center=t.score_center() if t.has_method("score_center") else CENTER
+	var pos=center+Vector2(0,5.*push)
 	var shine=minf(1.,exp(-5.*a)+extra_shine)
 	for side in [-1,1]:
 		var reach=minf(248.,extent+26.+(120.+44.*h)*(1.-exp(-8.*a)))
@@ -273,7 +284,7 @@ static func total(t,text,age,tier,heat:=0.0,aftershock_age:=-9.0):
 			t.jewel(start,4.5+2.*h,t.GOLD)
 			t.glint(end,3.+(7.+4.*h)*shine,t.CREAM)
 		if tier>0:
-			sparks(t,CENTER+Vector2(side*minf(158.,width*fit*.5),0),a,t.GOLD,4+tier*3+int(h*4.),38.+tier*11.+h*16.)
+			sparks(t,center+Vector2(side*minf(158.,width*fit*.5),0),a,t.GOLD,4+tier*3+int(h*4.),38.+tier*11.+h*16.)
 	var x=-width*.5-2.
 	# Refined chromatic split for heavy hits (tier >= 2 or high heat).
 	if (tier>=2 or h>=.55) and a<.16:
@@ -294,3 +305,39 @@ static func total(t,text,age,tier,heat:=0.0,aftershock_age:=-9.0):
 	t.label(text,x,2,width+4,62,Color("1c6c7d").lerp(Color("a87424"),.5+h*.25),t.NUM)
 	t.label(text,x,0,width+4,62,t.GOLD.lerp(t.CREAM,.22+.78*shine),t.NUM)
 	t.normal()
+
+# Woodblock golden-cyan wave flame ribbon surging along the top of the goal progress bar.
+static func bar_flame(t,rect: Rect2,clock: float,intensity: float,sweep_age: float):
+	var power=clampf(intensity,0.,1.)
+	if power<=.05:return
+	var segs=18
+	var base_y=rect.position.y+1.
+	var gold=Color("ffd980")
+	var cyan=Color("6ef6ff")
+	var pts=PackedVector2Array()
+	var poly=PackedVector2Array()
+	poly.append(Vector2(rect.position.x,base_y+4.))
+	for i in segs+1:
+		var u=float(i)/float(segs)
+		var x=lerpf(rect.position.x,rect.end.x,u)
+		var env=sin(u*PI)
+		var w1=sin(u*TAU*3.0-clock*8.2)*.5+.5
+		var w2=sin(u*TAU*5.0+clock*11.4)*.5+.5
+		var h=lerpf(3.,15.,power)*(0.25+0.75*pow(w1*.62+w2*.38,1.35))*(0.42+0.58*env)
+		var p=Vector2(x,base_y-h)
+		pts.append(p)
+		poly.append(p)
+	poly.append(Vector2(rect.end.x,base_y+4.))
+	t.draw_colored_polygon(poly,Color(gold.lerp(cyan,.28),.26+.28*power))
+	for i in segs:
+		var u=(float(i)+.5)/float(segs)
+		var taper=pow(sin(u*PI),.7)
+		var stroke_col=gold.lerp(Color.WHITE,.38*taper) if i%3 else cyan.lerp(Color.WHITE,.45)
+		t.draw_line(pts[i],pts[i+1],Color(stroke_col,.72+.28*power),maxf(1.,(1.2+2.0*power)*taper),true)
+	if sweep_age>=0. and sweep_age<.36:
+		var u=sweep_age/.36
+		var fade=sin(u*PI)
+		var sx=lerpf(rect.position.x,rect.end.x,1.-pow(1.-u,2.4))
+		var tail_x=maxf(rect.position.x,sx-56.)
+		t.draw_line(Vector2(tail_x,rect.position.y+3.5),Vector2(sx,rect.position.y+3.5),Color(Color("fff8df"),.88*fade),5.5*fade+1.5,true)
+		t.glint(Vector2(sx,rect.position.y+3.5),(11.+6.*power)*fade,t.CREAM)

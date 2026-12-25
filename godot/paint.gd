@@ -34,6 +34,11 @@ var small
 var big
 var shake_offset = Vector2.ZERO
 var bg_nodes = []
+var bg_rect: TextureRect
+var ocean_rect: ColorRect
+var surf_rect: ColorRect
+var _last_water_rect: ColorRect
+var stage_height := 960.0
 var vfx_add: Control
 var shock_rect: ColorRect
 var shock_mat: ShaderMaterial
@@ -63,11 +68,20 @@ func picture(img, bounds):
 
 func water(bounds, distant):
 	var node = behind(ColorRect.new(),bounds)
+	_last_water_rect = node
 	record_bg(node, bounds.position)
 	node.material = ShaderMaterial.new()
 	node.material.shader = TIDE
 	node.material.set_shader_parameter("distant",distant)
 	return node.material
+
+func set_bg_bounds(node: Control, bounds: Rect2):
+	node.position = bounds.position
+	node.size = bounds.size
+	for entry in bg_nodes:
+		if entry[0] == node:
+			entry[1] = bounds.position
+			break
 
 func setup_art():
 	engravings = JSON.parse_string(FileAccess.get_file_as_string("res://assets/engravings.json"))
@@ -83,13 +97,19 @@ func setup_art():
 	bg.fill_to = Vector2(.55,1)
 	bg.gradient = Gradient.new()
 	bg.gradient.colors = PackedColorArray([Color("112c46"),Color("061526")])
-	picture(bg,Rect2(-24,-24,588,1008))
+	bg_rect = picture(bg,Rect2(-24,-24,588,1008))
 	sky = record_bg(picture(preload("res://assets/sky.svg"),frame),frame.position)
 	ship = picture(preload("res://assets/ship.svg"),frame)
 	ship.pivot_offset = Vector2(380,164)
 	ocean = water(Rect2(16,181,508,106),true)
+	ocean_rect = _last_water_rect
 	shade = record_bg(picture(preload("res://assets/shade.svg"),frame),frame.position)
 	surf = water(Rect2(16,428,508,122),false)
+	surf_rect = _last_water_rect
+
+func set_embedded_stage(enabled: bool):
+	if bg_rect:
+		bg_rect.visible = not enabled
 
 func setup_vfx_overlays(add_draw_callable: Callable):
 	vfx_add = Control.new()

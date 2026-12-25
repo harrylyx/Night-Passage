@@ -1,5 +1,5 @@
 #!/bin/bash
-# macOS, Godot 4.6.3 with matching templates and Xcode command line tools.
+# macOS, Godot 4.5 with matching templates and Xcode command line tools.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 GD="${GD:-/Applications/Godot.app/Contents/MacOS/Godot}"

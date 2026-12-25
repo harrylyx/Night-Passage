@@ -1,4 +1,4 @@
-# 夜航牌局 · Godot 4.6.3
+# 夜航牌局 · Godot 4.5
 
 ## 选择版本
 
@@ -14,7 +14,7 @@
 - **船坞 → 改牌 → 选一张牌 → 单牌加成** 展示每种效果的触发条件和费用。每张牌保留一种单牌加成，可与强化、印记共存。港口随机提供一种不占改造次数的加成，只能给还没有单牌加成的牌使用，随货架刷新。其他加成或替换消耗一次改造。预览和返回免费。
 - **船坞** 还可以升级牌型、升级船体或购买许可。点底部的 **离港选航线** 继续航程。远洋箱默认密封，查看和揭晓免费，三件都揭晓后可花 6 金币带走一件，每港一次。
 
-开发者版顶部有 **开发**，可进入 **全船具试装** 或 **计分演示**。试装可按名称、效果、品质和流派搜索 120 件船具，在开发者航程中免费装卸，不计作出售。仍受槽位与既有规则限制。计分演示提供普通 10 分、五船具连锁与 166 步长连锁，固定环境、不写存档、不计成就，退出后返回开发者航程。在五船具演示中，先弃两张 10 和一张 7，再选三张 5 与两张 K。搭配乘风可得 28,889,304 分。
+开发者版顶部有 **开发**，可进入 **全船具试装** 或 **计分演示**。试装可按名称、效果、品质和流派搜索 120 件船具，在开发者航程中免费装卸，不计作出售。仍受槽位与既有规则限制。计分演示提供普通 10 分、五船具连锁与 166 步长连锁，固定环境、不写存档、不计成就，退出后返回开发者航程。在五船具演示中，先弃两张 10 和一张 7，再选三张 5 与两张 K。搭配乘风可得 43,333,956 分。
 
 Mac 版内置规则程序，无需安装 Godot 或 Node.js。应用使用临时签名，未做 Apple 公证。两版的 Mac 包标识与存档文件独立。网页应分别部署到各自目录，全部资源一起提供。服务器应把 `.wasm` 作为 `application/wasm` 返回。首次交互后浏览器才允许声音。
 
@@ -27,7 +27,7 @@ Mac 版内置规则程序，无需安装 Godot 或 Node.js。应用使用临时�
 
 ## 工程和导出
 
-- Godot 4.6.3 使用 `godot/project.godot` 和 `main.tscn`，编辑器默认为正式版。Mac 用 JavaScriptCore，Godot Web 用 JavaScriptBridge。通用图形位于 `godot/assets/`。船具主体由 `godot/gear_art.gd` 绘制，品质底纹与菱标由 `godot/trinkets.gd` 生成，素材许可见 `godot/CREDITS.txt`。
+- Godot 4.5 使用 `godot/project.godot` 和 `main.tscn`，编辑器默认为正式版。Mac 用 JavaScriptCore，Godot Web 用 JavaScriptBridge。通用图形位于 `godot/assets/`。船具主体由 `godot/gear_art.gd` 绘制，品质底纹与菱标由 `godot/trinkets.gd` 生成，素材许可见 `godot/CREDITS.txt`。
 - 规则源为 `rules/fleet.js`、`rules/journal.js` 和 `tools/godot/session.js`。开发者构建通过 `rules/developer.cjs` 加入试装功能。修改后运行 `node tools/godot/assets.cjs`，检查并提交生成的 `godot/rules.txt` 与 `godot/rules-dev.txt`。正式版不包含开发者规则。
 - Mac 构建需要 Xcode 命令行工具、Node.js、Godot 及匹配的导出模板。默认使用 `/Applications/Godot.app/Contents/MacOS/Godot`，可用环境变量 `GD` 指向其他安装位置，`OUT` 指定产物目录。使用专用输出目录，脚本会同步替换同名构建产物。
 - 执行 `bash tools/godot/build.sh` 只打包正式版 Mac 应用。加 `--all` 同时构建两版 Mac 和 Web。Mac 产物通过签名与无存档冒烟测试后才会写到输出目录。

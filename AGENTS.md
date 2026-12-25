@@ -9,7 +9,7 @@
 
 ## 工程
 
-- 用 Godot 4.6.3 打开 `godot/project.godot`。牌桌和输入在 `table.gd`，港口与弹窗在 `pages.gd`，绘制和纹理缓存复用 `paint.gd`。保留 540 × 960 逻辑画布。
+- 用 Godot 4.5 打开 `godot/project.godot`。牌桌和输入在 `table.gd`，港口与弹窗在 `pages.gd`，绘制和纹理缓存复用 `paint.gd`。保留 540 × 960 逻辑画布。
 - 规则源在 `rules/fleet.js`、`rules/journal.js`，开发者试装入口在 `rules/developer.cjs`。改动规则或 `tools/godot/session.js` 后执行 `node tools/godot/assets.cjs`，并提交同步生成的两个规则文件。不要手改 `godot/rules*.txt`。
 - 只维护 Godot 客户端。网页目标使用 Godot Web 导出。不要恢复旧 HTML 游戏、`dist*` 目录或旧打包脚本。
 - 保留正式版和开发者版独立的包标识、存档和权限。测试用 `-- --smoke` 或隔离的临时用户目录。不得读取或覆写玩家存档做测试。

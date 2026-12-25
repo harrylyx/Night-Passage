@@ -50,9 +50,9 @@ test('developer demonstrations do not save or change voyage records',()=>{
   assert.equal(trial.save,null)
   const ids=[3,16,29,11,24]
   assert.equal(send('discard',[34,31,21]).save,null)
-  assert.equal(send('peek',ids,false).preview.points,14444652)
+  assert.equal(send('peek',ids,false).preview.points,21666978)
   const win=send('play',ids,true)
-  assert.equal(win.last.total,'28,889,304')
+  assert.equal(win.last.total,'43,333,956')
   assert.equal(win.save,null)
   assert.deepEqual(win.log.badges,[])
   const resumed=send('init',actual.save,false)
@@ -296,4 +296,35 @@ test('single-card offer preview is free, even with no repairs left, and uses the
   assert.equal(result.g.edits,0)
   assert.ok(send('buy',slot,2).error)
   assert.deepEqual(session()('init',result.save,false).g,result.g)
+})
+
+test('guide preference defaults by furthest leg and persists in saves',()=>{
+  const fresh=session()('init','',false)
+  assert.equal(fresh.prefs.guide,true)
+  const off=session()
+  off('init','',false)
+  const savedOff=off('pref','guide',false)
+  assert.equal(savedOff.prefs.guide,false)
+  assert.equal(session()('init',savedOff.save,false).prefs.guide,false)
+  const veteran=JSON.parse(savedOff.save)
+  delete veteran.prefs.guide
+  veteran.log.furthest=3
+  assert.equal(session()('init',JSON.stringify(veteran),false).prefs.guide,false)
+  const novice=JSON.parse(savedOff.save)
+  delete novice.prefs.guide
+  novice.log.furthest=2
+  assert.equal(session()('init',JSON.stringify(novice),false).prefs.guide,true)
+})
+
+test('formal rejects devDeck while developer edits cards freely in play and store',()=>{
+  const formal=session(false)
+  formal('init','',false)
+  assert.ok(formal('devDeck','rank',0,14).error)
+  const dev=session(true)
+  dev('init','',false)
+  const p=dev('devDeck','suit',0,1)
+  assert.equal(p.g.deck[0].s,1)
+  assert.equal(dev('devDeck','batch_copy',0,4).g.deck.length,56)
+  assert.equal(dev('devDeck','add',13,1).g.deck.length,57)
+  assert.ok(dev('devDeck','hand',56).g.hand.includes(56))
 })

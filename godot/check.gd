@@ -157,7 +157,7 @@ func run(t):
 	check(t.meta.relics.size()==120,"gear data")
 	check_gear_art(t)
 	check_poses(t)
-	for name in ["hands","deck","settings","tools","journal","map","atlas","tide","credits","scroll","fleet"]:
+	for name in ["hands","deck","settings","tools","journal","map","atlas","tide","credits","scroll","fleet","tutorial"]:
 		t.pages.open(name)
 		await tree.process_frame
 		check(t.pages.current==name,name)
@@ -176,6 +176,7 @@ func run(t):
 		check(t.pages.current=="","formal equipment lab UI rejected")
 		check(t.rules.request("init",["","high"]).has("error"),"formal bridge fixture rejected")
 		check(t.rules.request("tryGear",["hook",true]).has("error"),"formal bridge try gear rejected")
+	check(t.prefs.guide==true and t.guide_active() and t.is_guide_card(3) and not t.is_guide_card(34),"opening guide active and highlights luna cards")
 	t.pick(3)
 	t.pick(11)
 	check(t.is_scoring_card(11) and not t.is_scoring_card(3),"scoring versus non-scoring badge")
@@ -183,6 +184,14 @@ func run(t):
 	t.pick(11)
 	for i in [3,16,29,11,24,21]:t.pick(i)
 	check(t.selection.size()==5 and t.preview.points==300,"first hand")
+	t.refresh_actions()
+	check(t.guide_play_ready() and t.commands[1].highlight,"opening guide highlights ready play button")
+	t.command("pref",["guide",false])
+	t.refresh_actions()
+	check(not t.guide_active() and not t.commands[1].highlight,"guide toggle disables highlights")
+	t.command("pref",["guide",true])
+	t.refresh_actions()
+	check(t.guide_active() and t.commands[1].highlight and t.selection.size()==5,"guide toggle restores highlights")
 	check(t.phase=="idle" and t.target_heat==0. and t.target_mult_scale==0.,"idle selection triggers no wave preview")
 	t.pages.open("breakdown")
 	t.pages.close()
@@ -208,7 +217,13 @@ func run(t):
 	check(t.g.items==["hook"] and t.g.coins==6,"buy")
 	t.pages.open("tools")
 	check(t.pages.ranked_builds()[0].owned==1,"recommend equipped gear first")
-	check(t.pages.title.text=="船具管理" and t.pages.container.find_children("*","BaseButton",true,false).any(func(b):return b.caption=="离港选航线"),"tools renders inside port tabs")
+	check(t.pages.title.text=="船具管理" and t.pages.container.find_children("*","BaseButton",true,false).any(func(b):return b.get("caption")=="离港选航线"),"tools renders inside port tabs")
+	t.pages.open("builds")
+	await tree.process_frame
+	t.pages.inspect_build_gear("chorus","Choice0_chorus")
+	await tree.process_frame
+	await tree.process_frame
+	check(t.pages.current=="inspect_stock" and t.pages.container.size.y<=520.0 and t.pages.footer.global_position.y+t.pages.footer.size.y<=960.0,"inspect_stock modal fits viewport")
 	t.pages.open("gear",0)
 	t.pages.open("yard_confirm",["mark",3,1])
 	await tree.process_frame
@@ -228,12 +243,12 @@ func run(t):
 		t.skip()
 		check(t.g.throws==2 and t.g.hand.size()==8,"discard")
 		for id in [3,16,29,11,24]:t.pick(id)
-		check(t.preview.points==14444652,"combo")
+		check(t.preview.points==21666978,"combo")
 		t.flip_boost()
-		check(t.preview.points==28889304,"boost")
+		check(t.preview.points==43333956,"boost")
 		t.submit("play")
 		await check_animation(t,2)
-		check(t.g.status=="won" and t.g.score==28889304 and t.state.last.triggered.size()==5,"animated result")
+		check(t.g.status=="won" and t.g.score==43333956 and t.state.last.triggered.size()==5,"animated result")
 		check(t.state.log.runs.size()==0 and t.state.log.badges.size()==0,"separate journal")
 		t.start_session("single")
 		t.pick(16)
@@ -250,7 +265,7 @@ func run(t):
 		check(t.visual_beats.size()<166 and t.visual_beats[-1].a==t.hand.steps[-1].a and t.visual_beats[-1].b==t.hand.steps[-1].b,"long batch preserves final chips and multiplier")
 		await check_animation(t,3)
 		check(t.state.last.points==points and t.state.last.steps.size()==166,"long batch preserves rule result and replay")
-		check(t.pages.record_score(points)==t.state.last.total and t.state.last.total=="1.444e27","journal matches long score")
+		check(t.pages.record_score(points)==t.state.last.total and t.state.last.total=="4.411e25","journal matches long score")
 		t.start_session(false)
 		t.pages.open("lab")
 		check(t.pages.current=="lab","developer equipment lab")
@@ -259,6 +274,24 @@ func run(t):
 		var money=t.g.coins
 		check(t.command("tryGear",["hook",true],"lab") and "hook" in t.g.items and t.g.coins==money,"developer fit")
 		check(t.command("tryGear",["hook",false],"lab") and "hook" not in t.g.items and t.g.coins==money,"developer unfit")
+		t.pages.open("builds")
+		await tree.process_frame
+		t.pages.inspect_build_gear("chorus","Choice0_chorus")
+		await tree.process_frame
+		await tree.process_frame
+		check(t.pages.current=="inspect_stock" and t.pages.container.size.y<=520.0,"developer build inspect fits viewport")
+		var fit_btn=t.pages.footer.find_children("*","BaseButton",true,false).filter(func(b):return b.get("caption")=="免费装上")
+		check(fit_btn.size()==1,"developer build inspect offers free equip")
+		fit_btn[0].emit_signal("pressed")
+		await tree.process_frame
+		check("chorus" in t.g.items and t.g.coins==money,"developer build inspect equips directly")
+		t.command("tryGear",["chorus",false])
+		t.pages.open("dev_deck")
+		await tree.process_frame
+		check(t.pages.current=="dev_deck","developer deck editor opens")
+		t.pages.open("dev_card",0)
+		await tree.process_frame
+		check(t.pages.current=="dev_card" and t.command("devDeck",["suit",0,1],"dev_card",0) and t.g.deck[0].s==1,"developer deck card edit")
 	t.start_session(false)
 	for id in [11,24]:t.pick(id)
 	t.submit("play")
@@ -347,6 +380,6 @@ func run(t):
 	t.pages.yard_apply(["rank",0,14])
 	check(t.g.deck[0].r==14 and t.g.coins==gold-5 and t.g.repairs==2,"rank upgrade after removal")
 	if not failures:
-		print("PASS Godot "+("developer | 10 / 14,444,652 / 28,889,304 | 166 steps" if t.rules.dev() else "formal | no developer commands") + " | 300 | shop | refit | voyage | settings | sealed crate | gear locks | builds | card effects")
+		print("PASS Godot "+("developer | 10 / 21,666,978 / 43,333,956 | 166 steps" if t.rules.dev() else "formal | no developer commands") + " | 300 | shop | refit | voyage | settings | sealed crate | gear locks | builds | card effects")
 	else:print("FAILED ",failures)
 	tree.quit(failures.size())

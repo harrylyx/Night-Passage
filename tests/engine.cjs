@@ -24,7 +24,7 @@ test('base and level increments',()=>{
  });
 });
 test('first 24 goals, rewards and capped interest',()=>{
- const g=fresh(),goals=[300,800,2000,5000,11000,20000,38000,60000];
+ const g=fresh(),goals=[300,800,2000,5000,11500,23000,45000,80000];
  for(let i=0;i<24;i++){
    assert.equal(g.goal,goals[Math.floor(i/3)]*[1,1.5,2][i%3]);
    assert.equal(F.earnings(g).pay,3+i%3);
@@ -60,8 +60,8 @@ test('discard & play guards, no duplicate cards, storm rule restrictions',()=>{
  assert.equal(g.status,'lost');
 });
 test('complete unmodified playthrough reaches endless',()=>{
- const {g}=pilot('LUNA10');assert.equal(g.status,'victory');assert.equal(g.history.length,24);assert.equal(g.score,165088);assert.equal(g.record,173880);
- F.store(g);F.next(g);assert.equal(g.leg,24);assert.equal(g.goal,99000);
+ const {g}=pilot('LUNA10');assert.equal(g.status,'victory');assert.equal(g.history.length,24);assert.equal(g.score,233772);assert.equal(g.record,186384);
+ F.store(g);F.next(g);assert.equal(g.leg,24);assert.equal(g.goal,132000);
 });
 test('scores use grouped digits then a four-digit mantissa and compact exponent',()=>{
  for(const [value,label] of [[9999999,'9,999,999'],[1e7,'10,000,000'],[14444652,'14,444,652'],

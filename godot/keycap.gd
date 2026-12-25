@@ -7,6 +7,7 @@ var caption = ""
 var glyph = ""
 var amount = ""
 var current_tab = false
+var highlight = false
 var art
 var font_size = 21
 var face_width = 0
@@ -109,6 +110,13 @@ func _draw():
 	var rect=Rect2((size.x-width)*.5,round((size.y-face_height)*.5)-2,width,face_height)
 	if role in ["plain","sail","buy","upgrade","danger"]:
 		center=surface(self,table,rect,"disabled" if disabled else role,lift,hover)
+		if highlight and not disabled:
+			var halo=StyleBoxFlat.new()
+			halo.bg_color=Color.TRANSPARENT
+			halo.border_color=Color("ffe394")
+			halo.set_border_width_all(2)
+			halo.set_corner_radius_all(9)
+			draw_style_box(halo,rect.grow(3))
 		if table.prefs.calm and travel>0: ink=ink.lerp(Color("8e9fa2"),.44)
 	else:
 		ink=Color("ffdb98") if hover or active else Color("bed1d6")

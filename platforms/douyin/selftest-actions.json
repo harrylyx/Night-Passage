@@ -1,0 +1,40 @@
+{
+  "steps": [
+    {
+      "id": "feed-tap-card-1",
+      "name": "点击 Feed 第一张手牌选中",
+      "scene": "feed",
+      "canvas_point": { "x": 0.24, "y": 0.54 },
+      "gesture": { "type": "tap" },
+      "expect": {
+        "region_change": { "x": 0.15, "y": 0.48, "width": 0.7, "height": 0.22, "min_fraction": 0.01 }
+      }
+    },
+    {
+      "id": "feed-enter-detail",
+      "name": "点击自绘入口进入详情",
+      "scene": "feed",
+      "canvas_point": { "x": 0.5, "y": 0.81 },
+      "gesture": { "type": "tap" },
+      "expect": { "scene": "detail" }
+    },
+    {
+      "id": "detail-tap-card",
+      "name": "在详情页点击一张手牌",
+      "scene": "detail",
+      "canvas_point": { "x": 0.38, "y": 0.68 },
+      "gesture": { "type": "tap" },
+      "expect": {
+        "region_change": { "x": 0.05, "y": 0.56, "width": 0.9, "height": 0.30, "min_fraction": 0.005 }
+      }
+    },
+    {
+      "id": "feed-return-reenter",
+      "name": "返回 Feed 后再次点击自绘入口",
+      "scene": "feed-return",
+      "canvas_point": { "x": 0.5, "y": 0.81 },
+      "gesture": { "type": "tap" },
+      "expect": { "scene": "detail" }
+    }
+  ]
+}

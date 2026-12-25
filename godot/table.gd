@@ -2,7 +2,11 @@ extends "res://paint.gd"
 
 const Impact = preload("res://impact.gd")
 
+var platform = preload("res://platform.gd").new()
 var rules = preload("res://rules.gd").new()
+var external_rules = null
+var external_state = null
+var paused_by_host := false
 var fx = preload("res://sound.gd").new()
 var pages
 var state = {}
@@ -74,6 +78,10 @@ var target_mult_scale = 0.0
 var max_observed_heat = 0.0
 var max_observed_trauma = 0.0
 var milestone_level = 0
+var goal_broken = false
+var goal_break_time = -9.0
+var clear_flash_time = -9.0
+var hand_clears = false
 var hitstop_until = -9.0
 var secondary_fired = false
 var aftershock_time = -9.0
@@ -82,6 +90,148 @@ var current_surge = 1.0
 var fx_rng_seed = 1
 const MAX_PARTICLES = 180
 const SCORE_BAND = Rect2(16,428,508,122)
+const GUIDE_BTN = Rect2(386,124,122,32)
+const GUIDE_OPEN_BTN = Rect2(396,436,56,24)
+const GUIDE_SKIP_BTN = Rect2(458,436,54,24)
+const LUNA_OPENING = [3,16,29,11,24]
+
+var stage_bleed := {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}
+var ly_banner_top := 65.0
+var ly_banner_h := 222.0
+var ly_banner_bot := 287.0
+var ly_port_y := 96.0
+var ly_leg_y := 129.0
+var ly_wave_rect := Rect2(386,79,122,38)
+var ly_guide_btn := Rect2(386,124,122,32)
+var ly_score_num_y := 171.0
+var ly_bar_y := 201.0
+var ly_stats_y := 239.0
+var ly_stats_h := 40.0
+var ly_ocean_y := 181.0
+var ly_ocean_h := 106.0
+var ly_gear_y := 333.0
+var ly_divider_y := 371.0
+var ly_wind_y := 398.0
+var ly_boost_rect := Rect2(364,379,160,39)
+var ly_score_top := 428.0
+var ly_score_h := 122.0
+var ly_score_bot := 550.0
+var ly_score_center := 474.0
+var ly_score_band := Rect2(16,428,508,122)
+var ly_guide_open_btn := Rect2(396,436,56,24)
+var ly_guide_skip_btn := Rect2(458,436,54,24)
+var ly_hand_btn_y := 561.0
+var ly_hand_hdr_y := 575.0
+var ly_card_y0 := 673.0
+var ly_card_step := 142.0
+var ly_card_y1 := 815.0
+var ly_played_y := 682.0
+var ly_reserve_y := 838.0
+var ly_action_y := 885.0
+
+func score_center() -> Vector2:
+	return Vector2(270.0, ly_score_center)
+
+func set_stage_bleed(left: float, top: float, right: float, bottom: float) -> void:
+	stage_bleed = {"left": left, "top": top, "right": right, "bottom": bottom}
+	if pages != null and pages.visible:
+		pages.relayout()
+
+func set_stage_height(h: float) -> void:
+	stage_height = clampf(h, 815.0, 1100.0)
+	size = Vector2(540.0, stage_height)
+	if stage_height <= 960.0:
+		var c := clampf((960.0 - stage_height) / 145.0, 0.0, 1.0)
+		ly_banner_top = lerpf(65.0, 58.0, c)
+		ly_banner_h = lerpf(222.0, 170.0, c)
+		ly_banner_bot = ly_banner_top + ly_banner_h
+		ly_port_y = ly_banner_top + lerpf(31.0, 22.0, c)
+		ly_leg_y = ly_banner_top + lerpf(64.0, 48.0, c)
+		ly_wave_rect = Rect2(386.0, ly_banner_top + lerpf(14.0, 8.0, c), 122.0, lerpf(38.0, 34.0, c))
+		ly_guide_btn = Rect2(386.0, ly_banner_top + lerpf(59.0, 46.0, c), 122.0, lerpf(32.0, 28.0, c))
+		ly_stats_h = lerpf(40.0, 36.0, c)
+		ly_stats_y = ly_banner_bot - lerpf(48.0, 42.0, c)
+		ly_bar_y = ly_stats_y - lerpf(38.0, 17.0, c)
+		ly_score_num_y = ly_bar_y - lerpf(30.0, 26.0, c)
+		ly_ocean_y = ly_banner_top + ly_banner_h * (116.0 / 222.0)
+		ly_ocean_h = ly_banner_bot - ly_ocean_y
+		ly_gear_y = ly_banner_bot + lerpf(46.0, 35.0, c)
+		ly_divider_y = ly_gear_y + lerpf(38.0, 34.0, c)
+		ly_wind_y = ly_gear_y + lerpf(65.0, 56.0, c)
+		ly_score_top = ly_wind_y + lerpf(30.0, 24.0, c)
+		ly_score_h = lerpf(122.0, 102.0, c)
+		ly_score_bot = ly_score_top + ly_score_h
+		ly_hand_btn_y = ly_score_bot + lerpf(11.0, 6.0, c)
+		ly_card_y0 = ly_score_bot + lerpf(123.0, 109.0, c)
+		ly_card_step = lerpf(142.0, 122.0, c)
+		ly_card_y1 = ly_card_y0 + ly_card_step
+	else:
+		var ex := stage_height - 960.0
+		ly_banner_top = 65.0
+		ly_banner_h = 222.0 + ex * 0.35
+		ly_banner_bot = ly_banner_top + ly_banner_h
+		ly_port_y = ly_banner_top + 31.0 + ex * 0.04
+		ly_leg_y = ly_banner_top + 64.0 + ex * 0.06
+		ly_wave_rect = Rect2(386.0, ly_banner_top + 14.0 + ex * 0.04, 122.0, 38.0)
+		ly_guide_btn = Rect2(386.0, ly_banner_top + 59.0 + ex * 0.05, 122.0, 32.0)
+		ly_stats_h = 40.0
+		ly_stats_y = ly_banner_bot - 48.0
+		ly_bar_y = ly_stats_y - 38.0 - ex * 0.08
+		ly_score_num_y = ly_bar_y - 30.0
+		ly_ocean_y = ly_banner_top + ly_banner_h * (116.0 / 222.0)
+		ly_ocean_h = ly_banner_bot - ly_ocean_y
+		ly_gear_y = ly_banner_bot + 46.0 + ex * 0.07
+		ly_divider_y = ly_gear_y + 38.0 + ex * 0.03
+		ly_wind_y = ly_gear_y + 65.0 + ex * 0.06
+		ly_score_top = ly_wind_y + 30.0 + ex * 0.05
+		ly_score_h = 122.0 + ex * 0.15
+		ly_score_bot = ly_score_top + ly_score_h
+		ly_hand_btn_y = ly_score_bot + 11.0 + ex * 0.04
+		ly_card_y0 = ly_score_bot + 123.0 + ex * 0.12
+		ly_card_step = 142.0 + ex * 0.10
+		ly_card_y1 = ly_card_y0 + ly_card_step
+	ly_boost_rect = Rect2(364.0, ly_wind_y - 19.0, 160.0, 39.0)
+	ly_score_center = ly_score_top + ly_score_h * (46.0 / 122.0)
+	ly_score_band = Rect2(16.0, ly_score_top, 508.0, ly_score_h)
+	ly_guide_open_btn = Rect2(396.0, ly_score_top + round(ly_score_h * (8.0 / 122.0)), 56.0, 24.0)
+	ly_guide_skip_btn = Rect2(458.0, ly_score_top + round(ly_score_h * (8.0 / 122.0)), 54.0, 24.0)
+	ly_hand_hdr_y = ly_hand_btn_y + 14.0
+	ly_played_y = ly_card_y0 + 9.0
+	ly_reserve_y = ly_card_y1 + 23.0
+	ly_action_y = stage_height - 75.0
+	var frame := Rect2(16.0, ly_banner_top, 508.0, ly_banner_h)
+	if sky: set_bg_bounds(sky, frame)
+	if ship:
+		ship.position = frame.position
+		ship.size = frame.size
+		ship.pivot_offset = Vector2(380.0, ly_banner_h * (164.0 / 222.0))
+	if ocean_rect: set_bg_bounds(ocean_rect, Rect2(16.0, ly_ocean_y, 508.0, ly_ocean_h))
+	if shade: set_bg_bounds(shade, frame)
+	if surf_rect: set_bg_bounds(surf_rect, ly_score_band)
+	if vfx_add: vfx_add.size = Vector2(540.0, stage_height)
+	if shock_rect: shock_rect.size = Vector2(540.0, stage_height)
+	for i in commands.size():
+		commands[i].position.y = ly_action_y
+	if g != null:
+		arrange()
+		if phase == "idle":
+			for id in cards:
+				cards[id].p = cards[id].target
+	if pages != null and pages.visible:
+		pages.relayout()
+	queue_redraw()
+
+func guide_active() -> bool:
+	return g!=null and prefs!=null and bool(prefs.get("guide",false)) and not state.get("practice",false) and g.status=="play" and int(g.leg)<=2
+
+func is_guide_card(id) -> bool:
+	return guide_active() and phase=="idle" and int(g.leg)==0 and int(g.round)==0 and g.seed=="LUNA10" and int(id) in LUNA_OPENING and int(id) not in selection
+
+func guide_boost_ready() -> bool:
+	return guide_active() and phase=="idle" and int(g.tide)>=3 and not boost and g.hazard!="silence"
+
+func guide_play_ready() -> bool:
+	return guide_active() and phase=="idle" and preview!=null and not preview.err and g.score+preview.points>=g.goal
 
 func _ready():
 	setup_art()
@@ -96,7 +246,7 @@ func _ready():
 		action.face_height=48
 		action.font_size=22
 		action.focus_mode=FOCUS_NONE
-		action.position=Vector2(262 if i else 43,885)
+		action.position=Vector2(262 if i else 43,ly_action_y)
 		action.custom_minimum_size=Vector2(234 if i else 195,75)
 		action.pressed.connect(table_action.bind(i))
 		commands.append(action)
@@ -111,34 +261,39 @@ func _ready():
 		var factor=minf(1.,(area.size.y-64.)/960.)
 		get_window().size=Vector2i(540*factor,960*factor)
 		get_window().position=area.get_center()-get_window().size/2
-	rules.testing = demo or smoke
-	if not rules.start():
-		show_error("未找到规则程序。请使用完整的应用，或为编辑器安装 Node.js。")
-		return
-	start_session("high" if demo else false)
-	if not OS.has_feature("web"):get_tree().auto_accept_quit=false
+	if external_rules != null:
+		rules = external_rules
+	else:
+		rules.testing = demo or smoke
+		if not rules.start():
+			show_error("未找到规则程序。请使用完整的应用，或为编辑器安装 Node.js。")
+			return
+	if platform.requires_gesture_for_audio():
+		fx.require_gesture()
+	if platform.embedded_stage():
+		set_embedded_stage(true)
+	if external_state != null:
+		meta = external_state.meta
+		apply_state(external_state)
+	else:
+		start_session("high" if demo else false)
+	if not OS.has_feature("web") and platform.allow_quit():get_tree().auto_accept_quit=false
 	if demo:
 		# End the recorded take with a short fade and let the mixer drain.
 		create_tween().tween_interval(11.25).finished.connect(fx.fade_out)
 		queued_demo = [[.87,"pick",34],[1.1,"pick",31],[1.31,"pick",21],[1.75,"discard"],[2.85,"pick",3],[3.07,"pick",16],[3.29,"pick",29],[3.52,"pick",11],[3.76,"pick",24],[4.12,"boost"],[4.70,"play"]]
+	if stage_height != 960.0: set_stage_height(stage_height)
 	if smoke: call_deferred("verify")
 
 func show_error(message):
-	var prompt=AcceptDialog.new()
-	add_child(prompt)
-	prompt.get_label().add_theme_font_override("font",small)
-	prompt.title="夜航牌局"
-	prompt.dialog_text=message
-	prompt.confirmed.connect(get_tree().quit)
-	prompt.popup_centered()
-	push_error(message)
+	platform.show_error(self, small, message)
 
 func _notification(what):
-	if what==NOTIFICATION_WM_CLOSE_REQUEST and not quitting and is_inside_tree():
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and platform.allow_quit() and not quitting and is_inside_tree():
 		quitting=true
 		fx.fade_out()
 		await get_tree().create_timer(.24).timeout
-		get_tree().quit()
+		platform.request_quit(get_tree())
 
 func _exit_tree():
 	rules.stop()
@@ -182,7 +337,7 @@ func apply_state(data):
 	if data.has("warning"): notify_user(data.warning)
 	if g.status != "play": pages.open("end" if g.status!="store" else "store")
 
-func command(op,args=[],page=""):
+func command(op,args=[],page="",page_arg=null):
 	var data = rules.request(op,args)
 	if data.has("error"):
 		notify_user(data.error)
@@ -196,6 +351,8 @@ func command(op,args=[],page=""):
 		gear_time.clear()
 		fx.play("cardFan1",-11.)
 		if op=="next":fx.play("creak1",-16.,.78)
+	elif op=="devDeck":
+		cards.clear()
 	apply_state(data)
 	if op in ["pref","shift","navigate","useScroll"] and g.status=="play":
 		selection=keep
@@ -205,7 +362,7 @@ func command(op,args=[],page=""):
 		fx.play("handleCoins",-8.)
 	elif op=="shift": fx.play("metalLatch",-10.)
 	else: fx.play("metalClick",-7.)
-	if page!="": pages.open(page)
+	if page!="": pages.open(page,page_arg)
 	return true
 
 func notify_user(msg):
@@ -254,7 +411,7 @@ func sorted_hand(game):
 	return ids
 
 func hand_position(i,cols):
-	return Vector2(11+518./cols*(i%cols+.5),673+142*floori(float(i)/cols))
+	return Vector2(11+518./cols*(i%cols+.5),ly_card_y0+ly_card_step*floori(float(i)/cols))
 
 func arrange():
 	layout=sorted_hand(g)
@@ -299,8 +456,12 @@ func submit(op):
 		previous_beat={}
 		visual_beats=build_beats(hand.steps)
 		result_tier=score_tier(hand.points)
-		if after.g.status in ["won","victory"]:result_tier=maxi(1,result_tier)
+		hand_clears=after.g.status in ["won","victory"]
+		if hand_clears:result_tier=maxi(1,result_tier)
 		milestone_level=0
+		goal_broken=false
+		goal_break_time=-9.
+		clear_flash_time=-9.
 		secondary_fired=false
 		aftershock_time=-9.
 		hitstop_until=-9.
@@ -313,7 +474,8 @@ func submit(op):
 		max_observed_trauma=0.
 		banked=false
 		if prefs.fast or prefs.calm:
-			fx.reward(result_tier,peak_heat>=.92)
+			if hand_clears:fx.clear_fanfare(result_tier,after.g.status=="victory")
+			else:fx.reward(result_tier,peak_heat>=.92)
 			finish()
 			return
 		stage_cards()
@@ -333,7 +495,7 @@ func stage_cards():
 		var c=cards[int(id)]
 		var i=selection.find(int(id))
 		var played=i>=0
-		c.seat=Impact.seat(i if played else reserve,selection.size() if played else layout.size()-selection.size(),c.w,played)
+		c.seat=Impact.seat(i if played else reserve,selection.size() if played else layout.size()-selection.size(),c.w,played,ly_played_y,ly_reserve_y)
 		if not played:reserve+=1
 		c.born=minf(c.born,time-.33)
 		c.voice=true
@@ -361,6 +523,7 @@ func return_cards():
 func skip():
 	if phase=="idle":return
 	wave_energy=0.
+	fx.stop_pending()
 	fx.play("cardPlace2",-8.)
 	finish()
 
@@ -382,6 +545,9 @@ func clear_vfx():
 	wave_mult_scale=0.
 	target_mult_scale=0.
 	milestone_level=0
+	goal_broken=false
+	goal_break_time=-9.
+	clear_flash_time=-9.
 	hitstop_until=-9.
 	secondary_fired=false
 	aftershock_time=-9.
@@ -417,6 +583,7 @@ func finish():
 	visual_beats.clear()
 	previous_beat={}
 	banked=false
+	hand_clears=false
 	burst_time=-9.
 	pulse_time=-9.
 	digits_time=-9.
@@ -484,7 +651,7 @@ func spawn_shockwave(center: Vector2,force: float,duration:=0.42,aberration:=0.0
 	if shockwaves.size()>=2:
 		shockwaves.remove_at(0)
 	shockwaves.append({
-		"center":Vector2(center.x/540.,center.y/960.),
+		"center":Vector2(center.x/540.,center.y/stage_height),
 		"age":0.,
 		"dur":duration,
 		"force":force,
@@ -597,7 +764,7 @@ func spawn_spray(dt: float,heat: float,m_scale: float):
 		var sz=(4.5+9.0*maxf(m_scale,power*.8)*(.6+.5*fx_rand())) if is_mote else (6.0+8.0*power)
 		push_particle({
 			"kind":"mote" if is_mote else "droplet",
-			"p":Vector2(24.+fx_rand()*492.,440.+fx_rand()*16.),
+			"p":Vector2(24.+fx_rand()*492.,ly_score_top+12.+fx_rand()*16.),
 			"v":Vector2((fx_rand()-.5)*(40.+90.*power),-(60.+135.*power+fx_rand()*65.)),
 			"life":.42+.52*fx_rand(),
 			"age":0.,
@@ -611,65 +778,80 @@ func trigger_milestone(level: int):
 	if level<=milestone_level:return
 	milestone_level=level
 	if not prefs.calm:
+		var sc=score_center()
 		var tint=Color("5ef2ff") if level<=2 else (GOLD if level==3 else Color("ecfeff"))
-		spawn_ring(Impact.CENTER,160.+55.*level,.34+.06*level,tint,2.8+level*.9,.38)
-		spawn_wave_splash(Impact.CENTER,10+level*5,165.+45.*level,tint,.92+.22*level)
-		spawn_crescent(Impact.CENTER+Vector2(-24,-6),78.+28.*level,-.42,.34,tint)
-		spawn_crescent(Impact.CENTER+Vector2(24,-6),78.+28.*level,.42,.34,tint)
+		spawn_ring(sc,160.+55.*level,.34+.06*level,tint,2.8+level*.9,.38)
+		spawn_wave_splash(sc,10+level*5,165.+45.*level,tint,.92+.22*level)
+		spawn_crescent(sc+Vector2(-24,-6),78.+28.*level,-.42,.34,tint)
+		spawn_crescent(sc+Vector2(24,-6),78.+28.*level,.42,.34,tint)
 		if level>=2:
 			punch_camera(Vector2(0,90.+45.*level),.16+.08*level)
 			add_flash(.12+.05*level,Color("c8fbff").lerp(tint,.35))
-			spawn_shockwave(Impact.CENTER,.018+.008*level,.38,.003)
-			spawn_bolt(Vector2(140.+fx_rand()*260.,70.),Impact.CENTER+Vector2((fx_rand()-.5)*140.,-10.),Color("70f4ff"),.20,1.9)
+			spawn_shockwave(sc,.018+.008*level,.38,.003)
+			spawn_bolt(Vector2(140.+fx_rand()*260.,ly_banner_top+5.),sc+Vector2((fx_rand()-.5)*140.,-10.),Color("70f4ff"),.20,1.9)
 		if level>=3:
-			spawn_burst(Impact.CENTER,14,220.,Color("8af6ff"),"shard")
-			spawn_bolt(Vector2(80.+fx_rand()*380.,68.),Impact.CENTER+Vector2((fx_rand()-.5)*180.,20.),GOLD,.26,2.4)
+			spawn_burst(sc,14,220.,Color("8af6ff"),"shard")
+			spawn_bolt(Vector2(80.+fx_rand()*380.,ly_banner_top+3.),sc+Vector2((fx_rand()-.5)*180.,20.),GOLD,.26,2.4)
 	fx.milestone(level)
 
 func trigger_crest_explosion(tier: int,heat: float):
 	if prefs.calm:return
+	var sc=score_center()
 	var h=clampf(heat,0.,1.)
 	var s_scale=.9+maxf(wave_mult_scale,h)*.85
 	var tint=Color("62f4ff").lerp(GOLD,smoothstep(.55,1.,h)*.35)
 	if tier<=0 and h<.2:
-		spawn_wave_splash(Impact.CENTER,10,130.,Color("7ef6ff"),.8)
+		spawn_wave_splash(sc,10,130.,Color("7ef6ff"),.8)
 		return
 	punch_camera(Vector2(0,180.+110.*tier+90.*h),.22+.18*tier+.24*h)
 	add_flash(.12+.10*tier+.14*h,Color("e6fcff").lerp(tint,.35))
-	spawn_shockwave(Impact.CENTER,.020+.014*tier+.016*h,.44+.06*tier,.003+.002*tier)
-	spawn_ring(Impact.CENTER,230.+55.*tier,.38+.08*tier,tint,3.6+tier*1.1,.40)
-	spawn_crescent(Impact.CENTER+Vector2(-28,-4),110.+34.*tier,-.38,.36+.05*tier,tint)
-	spawn_crescent(Impact.CENTER+Vector2(28,-4),110.+34.*tier,.38,.36+.05*tier,tint)
-	spawn_wave_splash(Impact.CENTER,18+tier*8+int(h*12.),220.+55.*tier,tint,s_scale)
+	spawn_shockwave(sc,.020+.014*tier+.016*h,.44+.06*tier,.003+.002*tier)
+	spawn_ring(sc,230.+55.*tier,.38+.08*tier,tint,3.6+tier*1.1,.40)
+	spawn_crescent(sc+Vector2(-28,-4),110.+34.*tier,-.38,.36+.05*tier,tint)
+	spawn_crescent(sc+Vector2(28,-4),110.+34.*tier,.38,.36+.05*tier,tint)
+	spawn_wave_splash(sc,18+tier*8+int(h*12.),220.+55.*tier,tint,s_scale)
 	if tier>=1:
-		spawn_ring(Impact.CENTER,160.+40.*tier,.28+.06*tier,Color("ecfeff"),2.4+tier*.6,.48)
-		spawn_burst(Impact.CENTER,8+tier*6,210.+30.*tier,GOLD,"shard")
+		spawn_ring(sc,160.+40.*tier,.28+.06*tier,Color("ecfeff"),2.4+tier*.6,.48)
+		spawn_burst(sc,8+tier*6,210.+30.*tier,GOLD,"shard")
 	if tier>=2 or h>=.55:
 		thunder_at=time
-		spawn_bolt(Vector2(110.+fx_rand()*100.,66.),Impact.CENTER+Vector2(-90.,-8.),Color("68f0ff"),.26,2.2)
-		spawn_bolt(Vector2(330.+fx_rand()*100.,66.),Impact.CENTER+Vector2(90.,-8.),GOLD,.24,2.0)
-		spawn_ring(Impact.CENTER,310.+50.*tier,.52,Color("7ef4ff"),2.4,.32)
+		spawn_bolt(Vector2(110.+fx_rand()*100.,ly_banner_top+1.),sc+Vector2(-90.,-8.),Color("68f0ff"),.26,2.2)
+		spawn_bolt(Vector2(330.+fx_rand()*100.,ly_banner_top+1.),sc+Vector2(90.,-8.),GOLD,.24,2.0)
+		spawn_ring(sc,310.+50.*tier,.52,Color("7ef4ff"),2.4,.32)
 	if tier>=3 or h>=.88:
-		hitstop_until=time+.045
-		spawn_bolt(Vector2(270.,65.),Impact.CENTER,Color("e8feff"),.32,2.8)
-		spawn_burst(Impact.CENTER,24,310.,Color("6ceeff"),"shard")
+		hitstop_until=time+.065
+		spawn_bolt(Vector2(270.,ly_banner_top),sc,Color("e8feff"),.32,2.8)
+		spawn_burst(sc,24,310.,Color("6ceeff"),"shard")
 
 func trigger_aftershock():
 	secondary_fired=true
 	aftershock_time=time
 	fx.aftershock()
 	if prefs.calm:return
+	var sc=score_center()
 	punch_camera(Vector2(0,-290.),.48)
 	add_flash(.28,Color("9ef8ff"))
-	spawn_shockwave(Impact.CENTER,.052,.48,.006)
-	spawn_ring(Impact.CENTER,360.,.48,Color("5ef0ff"),4.6,.38)
-	spawn_ring(Impact.CENTER,260.,.34,GOLD,3.2,.52)
-	spawn_crescent(Impact.CENTER+Vector2(-38,6),185.,-.48,.42,Color("6cf4ff"),Vector2(1.25,.72))
-	spawn_crescent(Impact.CENTER+Vector2(38,6),185.,.48,.42,GOLD,Vector2(1.25,.72))
-	spawn_bolt(Vector2(64.+fx_rand()*80.,68.),Impact.CENTER+Vector2(-120.,10.),Color("70f4ff"),.26,2.4)
-	spawn_bolt(Vector2(396.+fx_rand()*80.,68.),Impact.CENTER+Vector2(120.,10.),GOLD,.26,2.4)
-	spawn_wave_splash(Impact.CENTER,24,340.,Color("9ef8ff"),1.5)
-	spawn_burst(Impact.CENTER,16,290.,GOLD,"shard")
+	spawn_shockwave(sc,.052,.48,.006)
+	spawn_ring(sc,360.,.48,Color("5ef0ff"),4.6,.38)
+	spawn_ring(sc,260.,.34,GOLD,3.2,.52)
+	spawn_crescent(sc+Vector2(-38,6),185.,-.48,.42,Color("6cf4ff"),Vector2(1.25,.72))
+	spawn_crescent(sc+Vector2(38,6),185.,.48,.42,GOLD,Vector2(1.25,.72))
+	spawn_bolt(Vector2(64.+fx_rand()*80.,ly_banner_top+3.),sc+Vector2(-120.,10.),Color("70f4ff"),.26,2.4)
+	spawn_bolt(Vector2(396.+fx_rand()*80.,ly_banner_top+3.),sc+Vector2(120.,10.),GOLD,.26,2.4)
+	spawn_wave_splash(sc,24,340.,Color("9ef8ff"),1.5)
+	spawn_burst(sc,16,290.,GOLD,"shard")
+	for i in 16:
+		push_particle({
+			"kind":"mote",
+			"p":Vector2(40.+fx_rand()*460.,ly_banner_top+10.+fx_rand()*50.),
+			"v":Vector2((fx_rand()-.5)*48.,25.+fx_rand()*75.),
+			"life":.58+.42*fx_rand(),
+			"age":0.,
+			"size":5.5+7.0*fx_rand(),
+			"rot":0.,
+			"spin":0.,
+			"tint":GOLD.lerp(CREAM,.35+.45*fx_rand())
+		})
 
 func build_beats(steps):
 	var result=[]
@@ -701,6 +883,16 @@ func strike():
 	wave_target=maxf(wave_target,clampf(log(1.0+ratio)/log(25.0),0.,1.))
 	var surge=float(beat.b)/maxf(1.,float(previous_beat.b))
 	current_surge=surge
+	if not goal_broken and float(g.score)+raw_points>=float(g.goal):
+		goal_broken=true
+		goal_break_time=time
+		fx.breakthrough(int(info.level))
+		if not prefs.calm:
+			var bar_tip=Vector2(270.,ly_bar_y+3.)
+			punch_camera(Vector2(0,-68.),.16)
+			add_flash(.13,GOLD)
+			spawn_ring(bar_tip,95.,.34,GOLD,3.2,.65)
+			spawn_burst(bar_tip,14,175.,GOLD,"spark")
 	if int(info.level)>milestone_level:
 		trigger_milestone(int(info.level))
 	if thunder_at<0. and ratio>=4.:
@@ -708,8 +900,8 @@ func strike():
 		fx.thunder(1.0+clampf(log(ratio)/log(100.),0.,.6))
 		punch_camera(Vector2(0,115.),.22)
 		add_flash(.16,Color("a4ecff"))
-		spawn_shockwave(Impact.CENTER,.022,.36,.003)
-		spawn_bolt(Vector2(210.+fx_rand()*120.,66.),Vector2(270.,285.),Color("70f2ff"),.24,2.2)
+		spawn_shockwave(score_center(),.022,.36,.003)
+		spawn_bolt(Vector2(210.+fx_rand()*120.,ly_banner_top+1.),Vector2(270.,ly_banner_bot-2.),Color("70f2ff"),.24,2.2)
 	var gear=src and src in g.items
 	var special=beat.name in ["五件齐鸣","破浪","雷鸣炮","乘风"]
 	if id!=null and cards.has(int(id)):
@@ -727,9 +919,9 @@ func strike():
 		burst_time=time
 		add_shake(.26+.14*score_heat)
 		add_flash(.20,GOLD)
-		spawn_ring(Impact.CENTER,245.,.38,GOLD,4.8,.42)
-		spawn_burst(Impact.CENTER,18,220.,GOLD,"shard")
-		spawn_bolt(Vector2(270.,66.),Impact.CENTER,GOLD,.22,3.2)
+		spawn_ring(score_center(),245.,.38,GOLD,4.8,.42)
+		spawn_burst(score_center(),18,220.,GOLD,"shard")
+		spawn_bolt(Vector2(270.,ly_banner_top+1.),score_center(),GOLD,.22,3.2)
 	# Card runs accelerate. Let a big multiplier hang before the next hit.
 	var rapid=hand.steps.size()>=50
 	var wait=lerpf(.184,.116,minf(1.,step_index/8.))
@@ -738,15 +930,18 @@ func strike():
 	elif gear:wait=.174 if beat.get("retrigger") else .206
 	elif id==null:wait=.158
 	if rapid and step_index>0 and not special:wait=.081
+	if visual_beats.size()>10 and step_index>4 and not special:
+		wait*=lerpf(1.0,.56,clampf((float(step_index)-4.)/14.,0.,1.))
+	wait=maxf(.055,wait)
 	if surge>=1.5:
 		punch_camera(Vector2(0,minf(150.,45.+log(surge)*48.)),minf(.32,.10+log(surge)*.10))
-		spawn_ring(Impact.CENTER,150.+50.*maxf(score_heat,wave_mult_scale),.28,Color("68f4ff"),2.8,.44)
-		spawn_crescent(Impact.CENTER+Vector2(0,-4),85.+45.*wave_mult_scale,0.,.26,Color("68f4ff"),Vector2(1.1,.6))
-		spawn_wave_splash(Impact.CENTER,10+int(maxf(score_heat,wave_mult_scale)*10.),175.+50.*wave_mult_scale,Color("7ef6ff"),.95+.65*wave_mult_scale)
+		spawn_ring(score_center(),150.+50.*maxf(score_heat,wave_mult_scale),.28,Color("68f4ff"),2.8,.44)
+		spawn_crescent(score_center()+Vector2(0,-4),85.+45.*wave_mult_scale,0.,.26,Color("68f4ff"),Vector2(1.1,.6))
+		spawn_wave_splash(score_center(),10+int(maxf(score_heat,wave_mult_scale)*10.),175.+50.*wave_mult_scale,Color("7ef6ff"),.95+.65*wave_mult_scale)
 		if surge>=2. and not rapid:
 			wait+=.045
 			if not prefs.calm:
-				spawn_shockwave(Impact.CENTER,.018,.30,.003)
+				spawn_shockwave(score_center(),.018,.30,.003)
 				hitstop_until=time+.035
 				wait+=.035
 	fx.pulse(beat,step_index,rapid,surge)
@@ -760,7 +955,8 @@ func advance_score():
 		else:
 			phase="windup"
 			since=time
-			next_step=time+.095+.025*result_tier
+			next_step=time+(.135+.025*result_tier if (hand_clears or result_tier>=1) else .095)
+			fx.windup_riser(result_tier,hand_clears)
 	elif phase=="windup" and time>=next_step:
 		phase="crest"
 		digits_time=time
@@ -781,18 +977,29 @@ func advance_score():
 	elif phase=="collect":
 		if not prefs.calm:
 			var u=clampf((time-since)/.297,0.,1.)
-			var comet=Vector2(270,449).bezier_interpolate(Vector2(38,361),Vector2(38,361),Vector2(68,183),u)
+			var comet=Vector2(270,ly_score_top+21.).bezier_interpolate(Vector2(38,ly_gear_y+28.),Vector2(38,ly_gear_y+28.),Vector2(68,ly_score_num_y+12.),u)
 			if u<.95 and fx_rand()<.65:
 				push_particle({"kind":"mote","p":comet,"v":Vector2((fx_rand()-.5)*40.,(fx_rand()-.5)*40.),"life":.28,"age":0.,"size":8.+6.*peak_heat,"rot":0.,"spin":0.,"tint":Color("7ef6ff").lerp(GOLD,.45)})
 		if not banked and time-since>=Impact.BANK:
 			banked=true
-			fx.deposit(result_tier)
-			if result_tier>0:
-				var end_x=35.+235.*clampf(after.g.score/maxf(1.,g.goal),0.,1.)
-				spawn_burst(Vector2(end_x,204),10+result_tier*5,130.,GOLD,"spark")
-				spawn_ring(Vector2(end_x,204),65.+18.*result_tier,.28,GOLD,2.6,.75)
-				add_shake(.08+.06*result_tier)
-		if time-since>.39:finish()
+			if hand_clears:
+				clear_flash_time=time
+				fx.clear_fanfare(result_tier,after.g.status=="victory")
+				if not prefs.calm:
+					spawn_burst(Vector2(270.,ly_bar_y+3.),18+result_tier*6,170.,GOLD,"spark")
+					spawn_burst(Vector2(152.,ly_bar_y+3.),10+result_tier*4,130.,Color("7ef6ff"),"spark")
+					spawn_ring(Vector2(270.,ly_bar_y+3.),95.+22.*result_tier,.36,GOLD,3.4,.70)
+					add_flash(.16,GOLD)
+					punch_camera(Vector2(0,-95.),.18+.06*result_tier)
+			else:
+				fx.deposit(result_tier)
+				if result_tier>0:
+					var end_x=35.+235.*clampf(after.g.score/maxf(1.,g.goal),0.,1.)
+					spawn_burst(Vector2(end_x,ly_bar_y+3.),10+result_tier*5,130.,GOLD,"spark")
+					spawn_ring(Vector2(end_x,ly_bar_y+3.),65.+18.*result_tier,.28,GOLD,2.6,.75)
+					add_shake(.08+.06*result_tier)
+		var collect_dur=.68 if hand_clears else .39
+		if time-since>collect_dur:finish()
 	elif phase=="discard":
 		if step_index<selection.size() and time>=next_step:
 			fx.slide(1.12-.08*step_index,-12.)
@@ -802,6 +1009,16 @@ func advance_score():
 
 func rolled(before,after_text,value,fraction):
 	if before==value or fraction>=.99:return after_text
+	if absf(float(value))>=1e11:
+		var lo=log(maxf(1.0,absf(float(before))))/log(10.0)
+		var hi=log(absf(float(value)))/log(10.0)
+		var ev=lerpf(lo,hi,1.0-pow(1.0-fraction,3.0))
+		var ex=int(floorf(ev))
+		var mant=pow(10.0,ev-float(ex))
+		if mant>=9.9995:
+			mant=1.0
+			ex+=1
+		return "%.3fe%d"%[mant,ex]
 	if floorf(before)!=before or floorf(value)!=value or absf(value-before)<4.:return after_text
 	var v=lerpf(float(before),float(value),1.-pow(1.-fraction,3.))
 	if absf(v)>=1e11:return after_text
@@ -821,7 +1038,8 @@ func table_action(i):
 
 func refresh_actions():
 	var busy=phase!="idle"
-	var stamp=[busy,menu_open,boost,g.throws,g.plays,selection.size()]
+	var ready=guide_play_ready()
+	var stamp=[busy,menu_open,boost,g.throws,g.plays,selection.size(),ready]
 	if stamp==last_action_state:return
 	last_action_state=stamp
 	for i in 2:
@@ -831,11 +1049,13 @@ func refresh_actions():
 		b.caption=("乘风出牌" if boost else "出牌  %d"%g.plays) if i else ("跳过计分" if busy else "弃牌  %d"%g.throws)
 		b.accessibility_name=b.caption
 		b.disabled=(busy and i==1) or (not busy and (not selection or (i==0 and g.throws==0)))
+		b.highlight=i==1 and ready
 		b.mouse_default_cursor_shape=CURSOR_ARROW if b.disabled else CURSOR_POINTING_HAND
 		b.queue_redraw()
 
 func _process(delta):
-	if not g:return
+	if not g or paused_by_host:return
+	delta=minf(delta,0.05)
 	refresh_actions()
 	time+=delta
 	var dt=minf(delta,.033)
@@ -943,7 +1163,7 @@ func _process(delta):
 	var sea_ms=wave_mult_scale if not prefs.calm and scoring_now else 0.0
 	var roll=2.0+(sea_energy+maxf(sea_heat,sea_ms)*.5)*6.5
 	var shock=exp(-10.*(time-thunder_at))
-	ship.position=Vector2(16+sin(t*1.22)*roll,63+sin(t*2.1)*roll-sea_energy*6.-shock*8.)+shake_offset
+	ship.position=Vector2(16+sin(t*1.22)*roll,ly_banner_top-2.+sin(t*2.1)*roll-sea_energy*6.-shock*8.)+shake_offset
 	ship.rotation=(.015+(sea_energy+maxf(sea_heat,sea_ms)*.35)*.045)*sin(t*1.68-.6)-shock*.05
 	ship.modulate=Color(1.+.35*shock,1.+.46*shock,1.+.68*shock)
 	ocean.set_shader_parameter("clock",t)
@@ -1015,7 +1235,7 @@ func gear_tone(key):
 	return Grade.TONES[int(meta.quality[key])]
 
 func gear_center(i):
-	return Vector2(91+(i+.5)*(432./state.slots),333)
+	return Vector2(91+(i+.5)*(432./state.slots),ly_gear_y)
 
 func _draw():
 	if not g:return
@@ -1026,18 +1246,18 @@ func _draw():
 	var active_heat=score_heat if not prefs.calm and scoring_wave else 0.0
 	var active_ms=wave_mult_scale if not prefs.calm and scoring_wave else 0.0
 	if (active_heat>.05 or active_ms>.05) and not menu_open:
-		Impact.wave_crests(self,SCORE_BAND,display_clock,active_heat,active_ms)
+		Impact.wave_crests(self,ly_score_band,display_clock,active_heat,active_ms)
 	if phase=="score" and beat:
 		var src=beat.get("source")
 		if src and src in g.items:
 			var mult=beat.b!=previous_beat.b
 			var pos=gear_center(g.items.find(src))+Vector2(0,27)
-			var target=Vector2(322 if mult else 218,456)
-			Impact.wake(self,pos,target,Vector2(pos.x,423),(time-pulse_time)/.16,Impact.MULT if mult else BLUE,1.+active_heat*.9)
+			var target=Vector2(322 if mult else 218,ly_score_top+28.)
+			Impact.wake(self,pos,target,Vector2(pos.x,ly_score_top-5.),(time-pulse_time)/.16,Impact.MULT if mult else BLUE,1.+active_heat*.9)
 			if active_heat>=.52:
 				Impact.draw_arc(self,pos,target,display_clock,active_heat,Impact.MULT if mult else Color("58f2ff"))
 	if phase=="windup" and active_heat>=.22:
-		Impact.draw_arc(self,Impact.CENTER+Vector2(-95,0),Impact.CENTER+Vector2(95,0),display_clock,active_heat,Color("68f2ff"))
+		Impact.draw_arc(self,score_center()+Vector2(-95,0),score_center()+Vector2(95,0),display_clock,active_heat,Color("68f2ff"))
 	if not prefs.calm:
 		for rg in rings:
 			var u=clampf(rg.age/rg.dur,0.,1.)
@@ -1046,10 +1266,10 @@ func _draw():
 	draw_score()
 	draw_deck()
 	if phase=="collect":
-		Impact.wake(self,Vector2(270,449),Vector2(68,183),Vector2(38,361),(time-since)/.297,GOLD,1.+peak_heat*.85)
+		Impact.wake(self,Vector2(270,ly_score_top+21.),Vector2(68,ly_score_num_y+12.),Vector2(38,ly_gear_y+28.),(time-since)/.297,GOLD,1.+peak_heat*.85)
 	if time<notice_until and not menu_open:
-		box(Rect2(51,551,438,46),INK,GOLD)
-		label(tooltip,60,573,420,17,GOLD)
+		box(Rect2(51,ly_score_bot+1.,438,46),INK,GOLD)
+		label(tooltip,60,ly_score_bot+23.,420,17,GOLD)
 
 # Additive glow overlay layer for luminous waves, crescents, soft rays, droplets and fine arcs.
 func draw_vfx_add():
@@ -1069,7 +1289,7 @@ func draw_vfx_add():
 			var gs=78.+26.*(1.-fade)
 			vfx_add.draw_texture_rect(glow_t,Rect2(pos-Vector2.ONE*gs*.5,Vector2.ONE*gs),false,Color(gear_tone(key).lerp(CREAM,.35),.55*fade*fade))
 	if phase in ["crest","collect"]:
-		Impact.draw_rays(vfx_add,glow_t,Impact.CENTER,time-digits_time,result_tier,maxf(peak_heat,score_heat))
+		Impact.draw_rays(vfx_add,glow_t,score_center(),time-digits_time,result_tier,maxf(peak_heat,score_heat))
 	for cr in crescents:
 		var u=clampf(cr.age/cr.dur,0.,1.)
 		var r=lerpf(18.,cr.max_r,1.-pow(1.-u,2.8))
@@ -1126,13 +1346,13 @@ func draw_top():
 	if dev:
 		box(Rect2(185,8,57,47),Color("193849"),MINT if state.practice else HAIR,6)
 		label("退出" if state.practice else "开发",185,31,57,18,MINT)
-	trim(Rect2(16,65,508,222),Color(GOLD,.63))
+	trim(Rect2(16,ly_banner_top,508,ly_banner_h),Color(GOLD,.63))
 	for i in 12:
 		var lum=.27+.17*sin(display_clock*motion*2.2+i*1.8)
-		glint(Vector2(27+(i*97)%478,74+(i*37)%66),1.2+(i%3)*.46,Color(CREAM,lum))
+		glint(Vector2(27+(i*97)%478,ly_banner_top+9+(i*37)%66),1.2+(i%3)*.46,Color(CREAM,lum))
 	var port=state.port+"   ·   "+(["启航","远航","风暴"][int(g.leg)%3])
-	label(port,34,96,272,23,GOLD,big,HORIZONTAL_ALIGNMENT_LEFT)
-	label("第 %d 海域     /     航段 %d · 3"%[1+floori(g.leg/3.),int(g.leg)%3+1],35,129,235,15,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
+	label(port,34,ly_port_y,272,23,GOLD,big,HORIZONTAL_ALIGNMENT_LEFT)
+	label("第 %d 海域     /     航段 %d · 3"%[1+floori(g.leg/3.),int(g.leg)%3+1],35,ly_leg_y,235,15,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
 	var text=state.score
 	var bar=clampf(g.score/g.goal,0.,1.)
 	var glow=0.
@@ -1142,33 +1362,54 @@ func draw_top():
 		var u=1.-pow(1.-clampf(a/.145,0.,1.),3.)
 		text=rolled(g.score,after.score,after.g.score,u)
 		bar=lerpf(bar,clampf(after.g.score/g.goal,0.,1.),u)
+	var bar_lit=goal_broken or (phase=="collect" and banked and hand_clears)
+	var ca=time-clear_flash_time
+	var bar_bounce=exp(-10.*ca)*sin(24.*ca) if (clear_flash_time>=0. and ca>=0. and ca<.45 and not prefs.calm) else 0.
+	var bar_h=7.+5.*maxf(0.,bar_bounce)
 	var wide=clampf(NUM.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,43).x,30.,153.)
-	xform(Vector2(33,171),0.,Vector2(1.,1.+.23*glow*glow))
-	label(text,0,0,wide+2,43,CREAM.lerp(GOLD,glow),NUM)
+	xform(Vector2(33,ly_score_num_y),0.,Vector2(1.,1.+.23*glow*glow))
+	label(text,0,0,wide+2,43,CREAM.lerp(GOLD,maxf(glow,.65 if bar_lit else 0.)),NUM)
 	normal()
-	label("/ "+state.goal,43+wide,176,251-wide,18,CREAM,latin,HORIZONTAL_ALIGNMENT_LEFT)
-	box(Rect2(35,201,235,7),Color("325061"),Color.TRANSPARENT,3)
-	if bar>0:box(Rect2(35,201,235*bar,7),GOLD if glow>0. and result_tier>0 else MINT,Color.TRANSPARENT,3)
-	if glow>0.:glint(Vector2(35+235*bar,204),11.*glow,CREAM)
-	box(Rect2(386,79,122,38),Color("f8c274") if g.wave>=3 else Color("081a2bf2"),GOLD)
-	symbol("wave",Vector2(407,98),21,INK if g.wave>=3 else GOLD)
-	label("破浪 ×%d"%(3 if g.rig else 2) if g.wave>=3 else "蓄浪 %d/3"%g.wave,424,98,75,16,INK if g.wave>=3 else GOLD)
-	box(Rect2(22,239,496,40),Color("06192bbd"),Color.TRANSPARENT,5)
+	label("/ "+state.goal,43+wide,ly_score_num_y+5.,251-wide,18,GOLD if bar_lit else CREAM,latin,HORIZONTAL_ALIGNMENT_LEFT)
+	box(Rect2(35,ly_bar_y-(bar_h-7.)*.5,235,bar_h),Color("325061"),Color.TRANSPARENT,3)
+	if bar>0:box(Rect2(35,ly_bar_y-(bar_h-7.)*.5,235*bar,bar_h),GOLD if (glow>0. and result_tier>0) or (phase=="collect" and banked and hand_clears) else (MINT.lerp(GOLD,.65) if bar_lit else MINT),Color.TRANSPARENT,3)
+	if bar_lit and not prefs.calm:
+		var flame_int=1.0 if clear_flash_time>=0. else (.65+.35*score_heat)
+		var sweep_age=(time-clear_flash_time) if clear_flash_time>=0. else (time-goal_break_time)
+		Impact.bar_flame(self,Rect2(35,ly_bar_y,235,7),display_clock,flame_int,sweep_age)
+	if glow>0.:glint(Vector2(35+235*bar,ly_bar_y+3.),11.*glow,CREAM)
+	if phase=="collect" and banked and hand_clears:
+		var bpop=1.+.25*exp(-12.*ca)*cos(28.*ca) if (ca>=0. and not prefs.calm) else 1.
+		var brect=Rect2(278,ly_bar_y-9.,76,24)
+		xform(brect.get_center(),0.,Vector2.ONE*bpop)
+		box(Rect2(-38,-12,76,24),Color("18140de8"),GOLD,6,2)
+		label("破浪过关",-36,0,72,13,GOLD,small)
+		normal()
+	box(ly_wave_rect,Color("f8c274") if g.wave>=3 else Color("081a2bf2"),GOLD)
+	symbol("wave",Vector2(407,ly_wave_rect.get_center().y),21,INK if g.wave>=3 else GOLD)
+	label("破浪 ×%d"%(3 if g.rig else 2) if g.wave>=3 else "蓄浪 %d/3"%g.wave,424,ly_wave_rect.get_center().y,75,16,INK if g.wave>=3 else GOLD)
+	var guide_hover=hover_zone=="guide" and phase=="idle" and not menu_open
+	var guide_on=guide_active()
+	box(ly_guide_btn,Color("1a394ce8") if guide_hover else (Color("282114e8") if guide_on else Color("081a2be0")),GOLD if guide_hover or guide_on else Color("7e98a6aa"),7)
+	symbol("light",Vector2(405,ly_guide_btn.get_center().y),17,GOLD if guide_hover or guide_on else LIGHT)
+	label("玩法指引",418,ly_guide_btn.get_center().y,82,15,GOLD if guide_hover or guide_on else LIGHT,small)
+	box(Rect2(22,ly_stats_y,496,ly_stats_h),Color("06192bbd"),Color.TRANSPARENT,5)
 	if g.hazard and not prefs.calm:
 		for i in 29:
 			var a=fmod(time*1.5+i*.381,1.)
-			var p=Vector2(42+(73*i)%450-16*a,71+a*154)
+			var p=Vector2(42+(73*i)%450-16*a,ly_banner_top+6.+a*(ly_banner_h-68.))
 			rule(p,p+Vector2(-4,10),Color(BLUE,.28*sin(a*PI)))
+	var sy=ly_stats_y+ly_stats_h*.5+1.
 	for i in 4:
 		var x=33+i*124
 		var val=[g.plays,g.throws,g.coins,deck_count][i]
-		label(["出牌","弃牌","金币","牌库"][i],x,260,45,16,LIGHT,small)
-		label(str(int(val)),x+51,259,49,24,GOLD if i==2 else CREAM,NUM,HORIZONTAL_ALIGNMENT_LEFT)
-		if i!=3:jewel(Vector2(x+106,260),3,HAIR)
+		label(["出牌","弃牌","金币","牌库"][i],x,sy,45,16,LIGHT,small)
+		label(str(int(val)),x+51,sy-1.,49,24,GOLD if i==2 else CREAM,NUM,HORIZONTAL_ALIGNMENT_LEFT)
+		if i!=3:jewel(Vector2(x+106,sy),3,HAIR)
 
 func draw_tools():
-	label("船具",15,318,65,19,GOLD)
-	label("%d / %d"%[g.items.size(),state.slots],15,346,65,15,LIGHT,latin)
+	label("船具",15,ly_gear_y-15.,65,19,GOLD)
+	label("%d / %d"%[g.items.size(),state.slots],15,ly_gear_y+13.,65,15,LIGHT,latin)
 	for i in int(state.slots):
 		var pos=gear_center(i)
 		var side=64 if state.slots==5 else 58
@@ -1201,28 +1442,32 @@ func draw_tools():
 			draw_arc(Vector2.ZERO,24.,0.,TAU,64,Color("2a4959"),1.,true)
 			symbol("anchor",Vector2.ZERO,23,Color("51717f"))
 		normal()
-	rule(Vector2(24,371),Vector2(516,371),Color("2b475b"))
-	pip(g.breeze,Vector2(37,398),23,BLUE)
-	label("顺风",53,398,45,17,CREAM)
+	rule(Vector2(24,ly_divider_y),Vector2(516,ly_divider_y),Color("2b475b"))
+	pip(g.breeze,Vector2(37,ly_wind_y),23,BLUE)
+	label("顺风",53,ly_wind_y,45,17,CREAM)
 	for i in int(state.cap):
 		var dx=178./state.cap
 		var x=111+dx*i
-		draw_colored_polygon(PackedVector2Array([Vector2(x+4,392),Vector2(x+dx-3,392),Vector2(x+dx-7,405),Vector2(x,405)]),MINT if i<g.tide else Color("365165"))
-	label("%d / %d"%[g.tide,state.cap],289,398,62,16,LIGHT,latin)
+		draw_colored_polygon(PackedVector2Array([Vector2(x+4,ly_wind_y-6.),Vector2(x+dx-3,ly_wind_y-6.),Vector2(x+dx-7,ly_wind_y+7.),Vector2(x,ly_wind_y+7.)]),MINT if i<g.tide else Color("365165"))
+	label("%d / %d"%[g.tide,state.cap],289,ly_wind_y,62,16,LIGHT,latin)
 	var can_boost=g.tide>=3 and g.hazard!="silence"
 	var boost_hover=hover_zone=="boost" and phase=="idle" and not menu_open
-	if boost:box(Rect2(364,379,160,39),MINT,Color("c8fff4"),7)
-	elif can_boost:box(Rect2(364,379,160,39),Color("154249") if boost_hover else Color("0d2c35"),MINT,7)
-	else:box(Rect2(364,379,160,39),Color("102634"),Color("39586a") if boost_hover else Color("274050"),7)
+	if boost:box(ly_boost_rect,MINT,Color("c8fff4"),7)
+	elif can_boost:box(ly_boost_rect,Color("154249") if boost_hover else Color("0d2c35"),MINT,7)
+	else:box(ly_boost_rect,Color("102634"),Color("39586a") if boost_hover else Color("274050"),7)
 	var b_ink=INK if boost else (MINT if can_boost else Color("7c9aa8"))
-	symbol("sail",Vector2(389,398),22,b_ink)
-	label("已乘风 ×2" if boost else "乘风 ×2",406,398,101,17,b_ink)
+	symbol("sail",Vector2(389,ly_wind_y),22,b_ink)
+	label("已乘风 ×2" if boost else "乘风 ×2",406,ly_wind_y,101,17,b_ink)
+	if guide_boost_ready():
+		box(ly_boost_rect.grow(2.),Color.TRANSPARENT,Color("8dfce6"),8,2)
 
 func draw_score():
-	for y in [428,550]:
+	var sk=ly_score_h/122.0
+	for y in [ly_score_top,ly_score_bot]:
 		rule(Vector2(16,y),Vector2(524,y),Color("847352"))
 		for x in [17,523]:jewel(Vector2(x,y),4)
 	var caption=""
+	var caption_color=CREAM
 	if phase in ["crest","collect"]:
 		caption="本手得分  ·  "+meta.hands[int(hand.h)][0]
 		if hand.crest:caption+="  ·  破浪"
@@ -1241,12 +1486,13 @@ func draw_score():
 		var h_show=score_heat if not prefs.calm else 0.
 		Impact.factor(self,left,-1,step_index==1 or current.a!=prev.a,a,wind,h_show,current_surge)
 		Impact.factor(self,right,1,step_index==1 or current.b!=prev.b,a,wind,h_show,current_surge)
-		label("×",250,475,40,roundi(31+10*wind+6.*h_show),GOLD.lerp(CREAM,wind*.5),NUM)
+		label("×",250,ly_score_center+1.,40,roundi(31+10*wind+6.*h_show),GOLD.lerp(CREAM,wind*.5),NUM)
 	elif preview:
 		var title=meta.hands[int(preview.h)][0]
-		label(title,35,467,158,26,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
-		box(Rect2(32,496,74,26),Color("292318") if hover_zone=="score" else Color("112838c8"),Color("c9a25c99"),6)
-		label("明细 ›",35,509,68,15,GOLD,small)
+		label(title,35,ly_score_top+39.*sk,158,26,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
+		var detail_y=ly_score_top+68.*sk
+		box(Rect2(32,detail_y,74,26),Color("292318") if hover_zone=="score" else Color("112838c8"),Color("c9a25c99"),6)
+		label("明细 ›",35,detail_y+13.,68,15,GOLD,small)
 		var chips=preview.steps[-1].left
 		var mult=preview.steps[-1].right
 		var result=preview.total
@@ -1255,21 +1501,87 @@ func draw_score():
 			for part in [[result,36,GOLD,NUM],["=",21,LIGHT,latin],[mult,29,Color("ffb38a"),NUM],["×",21,LIGHT,latin],[chips,29,BLUE,NUM]]:
 				var span=part[3].get_string_size(part[0],HORIZONTAL_ALIGNMENT_LEFT,-1,part[1]).x
 				right-=span
-				label(part[0],right-1,468,span+2,part[1],part[2],part[3])
+				label(part[0],right-1,ly_score_top+40.*sk,span+2,part[1],part[2],part[3])
 				right-=14
 		else:
-			label(chips,157,453,140,21,BLUE,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
-			label("×",298,453,30,17,LIGHT,latin)
-			label(mult,333,453,170,21,Color("ffb38a"),NUM,HORIZONTAL_ALIGNMENT_LEFT)
-			label(result,179,482,325,28,GOLD,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
+			label(chips,157,ly_score_top+25.*sk,140,21,BLUE,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
+			label("×",298,ly_score_top+25.*sk,30,17,LIGHT,latin)
+			label(mult,333,ly_score_top+25.*sk,170,21,Color("ffb38a"),NUM,HORIZONTAL_ALIGNMENT_LEFT)
+			label(result,179,ly_score_top+54.*sk,325,28,GOLD,NUM,HORIZONTAL_ALIGNMENT_RIGHT)
 		if preview.err:caption=preview.err
 		elif g.score+preview.points>=g.goal:caption="本手可达标   ·   潮能 +%d"%preview.gain
 		else:caption="距目标还差 %s   ·   潮能 +%d"%[remaining,preview.gain]
+		if phase=="idle" and guide_active() and not preview.err:
+			if int(g.leg)==0 and int(g.round)==0 and g.seed=="LUNA10":
+				if g.score+preview.points>=g.goal:
+					caption="已达标！点右下角「出牌」直接过关"
+					caption_color=GOLD
+				else:
+					var matched=0
+					var all_recommended=true
+					for cid in selection:
+						if int(cid) in LUNA_OPENING:matched+=1
+						else:all_recommended=false
+					if all_recommended and matched<5:
+						caption="金勾计分、蓝线不计分 · 再选 %d 张推荐牌"%(5-matched)
+					else:
+						caption="距目标还差 %s · 推荐三张 5 和两张 K"%remaining
+			elif guide_boost_ready():
+				caption="潮能满 3 格！可先点「乘风 ×2」再出牌"
+				caption_color=MINT
+			elif g.score+preview.points>=g.goal:
+				caption="本手可达标！点右下角「出牌」过关"
+				caption_color=GOLD
+	elif phase=="idle" and guide_active():
+		var step_tag=""
+		var step_main=""
+		var step_sub=""
+		if int(g.leg)==0 and int(g.round)==0 and g.seed=="LUNA10":
+			step_tag="新手指引 1/4"
+			step_main="点选 5 张标「推荐」的牌组成葫芦"
+			step_sub="三张 5 加两张 K 得 300 分，一手直接过关"
+		elif guide_boost_ready():
+			step_tag="新手指引 · 乘风"
+			step_main="潮能满 3 格！先点「乘风 ×2」再出牌"
+			step_sub="花 3 格潮能令本手倍率翻倍，选好牌后一起打出"
+		elif int(g.leg)==0:
+			step_tag="新手指引 2/4"
+			step_main="选 1～5 张牌凑牌型，打满目标分过关"
+			step_sub="牌不顺点左下角「弃牌」 · 顺风「%s」牌积潮能"%meta.suitsCN[int(g.breeze)]
+		elif int(g.leg)==1:
+			step_tag="新手指引 3/4"
+			if int(g.wave)>=3:
+				step_main="蓄浪已满！下一手自动「破浪」翻倍"
+				step_sub="尽量打出高分牌型，放大本手得分"
+			elif g.items.size()>0:
+				step_main="已装 %d 件船具，出牌自动从左到右触发"%g.items.size()
+				step_sub="打顺风「%s」计分牌积潮能，满 3 格可乘风"%meta.suitsCN[int(g.breeze)]
+			else:
+				step_main="顺风「%s」牌积潮能，大牌型蓄浪"%meta.suitsCN[int(g.breeze)]
+				step_sub="满 3 格潮能可点「乘风 ×2」，满 3 层蓄浪自动破浪"
+		else:
+			step_tag="新手指引 4/4"
+			step_main=state.hazard[1] if state.hazard else "第 3 段遭遇风暴"
+			step_sub=(state.hazard[2] if state.hazard else "留意本段风暴规则")+" · 点右上「玩法指引」随时复习"
+		var gtag_y=ly_guide_open_btn.position.y
+		var gtag_cy=ly_guide_open_btn.get_center().y
+		box(Rect2(30,gtag_y,154,24),Color("2b2112ee"),GOLD,6)
+		symbol("light",Vector2(44,gtag_cy),15,GOLD)
+		label(step_tag,54,gtag_cy,124,13,GOLD,small,HORIZONTAL_ALIGNMENT_LEFT)
+		var open_hover=hover_zone=="guide_open"
+		var skip_hover=hover_zone=="guide_skip"
+		box(ly_guide_open_btn,Color("2f2616") if open_hover else Color("172f40"),GOLD,6)
+		label("教程",ly_guide_open_btn.position.x,gtag_cy,ly_guide_open_btn.size.x,13,GOLD,small)
+		box(ly_guide_skip_btn,Color("223847") if skip_hover else Color("102636"),Color("6f8d9c"),6)
+		label("关闭",ly_guide_skip_btn.position.x,gtag_cy,ly_guide_skip_btn.size.x,13,LIGHT,small)
+		label(step_main,28,ly_score_top+58.*sk,484,21,CREAM,big)
+		label(step_sub,28,ly_score_top+96.*sk,484,15,Color("d9e7eb"),small)
+		return
 	else:
 		var head="选择手牌"
 		if state.practice and g.round==0:head="计分演示  ·  不保存"
 		elif state.hazard:head=state.hazard[1]
-		label(head,36,470,468,28,CREAM)
+		label(head,36,ly_score_top+42.*sk,468,28,CREAM)
 		caption="每手可出 1～5 张牌"
 		if str(state.practice)=="high" and g.round==0:caption="弃两张 10 和一张 7；选三张 5 与两张 K，乘风出牌"
 		elif str(state.practice)=="single" and g.round==0:caption="选一张 5 出牌，查看普通得分"
@@ -1277,22 +1589,22 @@ func draw_score():
 		elif state.hazard:caption=state.hazard[2]
 		elif g.round==0 and g.leg==0 and g.seed=="LUNA10":caption="试试三张 5 和两张 K，组成葫芦"
 		elif state.last:caption="上手复盘 ›   "+meta.hands[int(state.last.h)][0]+"    ·    "+state.last.total
-	if preview and phase=="idle":label(caption,141,509,363,18,CREAM,small,HORIZONTAL_ALIGNMENT_RIGHT)
-	else:label(caption,31,525,478,17,CREAM,small)
+	if preview and phase=="idle":label(caption,141,ly_score_top+68.*sk+13.,363,18,caption_color,small,HORIZONTAL_ALIGNMENT_RIGHT)
+	else:label(caption,31,ly_score_top+97.*sk,478,17,caption_color,small)
 
 func draw_hand_header():
-	label("手牌  %d / 5"%selection.size(),17,575,98,17,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
+	label("手牌  %d / 5"%selection.size(),17,ly_hand_hdr_y,98,17,LIGHT,small,HORIZONTAL_ALIGNMENT_LEFT)
 	if selection and phase=="idle":
-		box(Rect2(118,561,58,28),Color("2b2418") if hover_zone=="clear" else Color("132838"),Color("c9a25c99"),6)
-		label("清空",118,575,58,15,GOLD)
+		box(Rect2(118,ly_hand_btn_y,58,28),Color("2b2418") if hover_zone=="clear" else Color("132838"),Color("c9a25c99"),6)
+		label("清空",118,ly_hand_hdr_y,58,15,GOLD)
 	if g.scrolls:
-		box(Rect2(184,561,96,28),Color("194346") if hover_zone=="scroll" else Color("0f2f38"),Color("7af4deaa"),6)
-		symbol("scroll",Vector2(201,575),16,MINT)
-		label("航令 ×%d"%g.scrolls.size(),212,575,64,15,MINT,small)
-	if state.hazard:label(state.hazard[1],288,575,69,15,Color("ffbb97"))
-	box(Rect2(382,561,142,28),Color("272a20") if hover_zone=="sort" else Color("122938"),Color("a98a5288"),6)
-	symbol("sort",Vector2(398,575),17,GOLD)
-	label("按花色排列" if prefs.sort=="rank" else "按点数排列",410,575,112,15,GOLD)
+		box(Rect2(184,ly_hand_btn_y,96,28),Color("194346") if hover_zone=="scroll" else Color("0f2f38"),Color("7af4deaa"),6)
+		symbol("scroll",Vector2(201,ly_hand_hdr_y),16,MINT)
+		label("航令 ×%d"%g.scrolls.size(),212,ly_hand_hdr_y,64,15,MINT,small)
+	if state.hazard:label(state.hazard[1],288,ly_hand_hdr_y,69,15,Color("ffbb97"))
+	box(Rect2(382,ly_hand_btn_y,142,28),Color("272a20") if hover_zone=="sort" else Color("122938"),Color("a98a5288"),6)
+	symbol("sort",Vector2(398,ly_hand_hdr_y),17,GOLD)
+	label("按花色排列" if prefs.sort=="rank" else "按点数排列",410,ly_hand_hdr_y,112,15,GOLD)
 
 func draw_deck():
 	if phase in ["idle","discard"]:draw_hand_header()
@@ -1312,7 +1624,7 @@ func draw_gain(seat,played):
 	var origin=seat.origin-Vector2(0,63.*seat.get_scale().y)
 	var rise=1.-pow(1.-minf(1.,age/.15),3.)
 	var p=origin-Vector2(0,30.+16.*rise)
-	if not played:p.y=778.-9.*rise
+	if not played:p.y=ly_reserve_y-60.-9.*rise
 	p.x=clampf(p.x,44.,496.)
 	Impact.sparks(self,origin,age,tint,6,41. if played else 23.)
 	var delta=beat.get("add","")
@@ -1404,6 +1716,10 @@ func draw_card(id):
 			rule(Vector2(-left-16,-51),Vector2(-left-12,-47),INK,2.)
 			rule(Vector2(-left-12,-47),Vector2(-left-5,-55),INK,2.)
 		else:rule(Vector2(-left-16,-51),Vector2(-left-6,-51),INK,2.)
+	if is_guide_card(id):
+		box(r.grow(2),Color.TRANSPARENT,Color("ffd97a"),11,2)
+		box(Rect2(-left-44,-60,40,19),Color("2b2112ee"),GOLD,5,1)
+		label("推荐",-left-44,-50,40,12,GOLD,small)
 	if fade<1.:box(r,Color(INK,1.-fade),Color.TRANSPARENT,10)
 	if staged and hit<.22:
 		Impact.card_hit(self,hit,w,GOLD,score_heat if not prefs.calm else 0.)
@@ -1433,16 +1749,21 @@ func zone_at(p: Vector2) -> String:
 	if phase!="idle" or menu_open:return ""
 	var x=p.x
 	var y=p.y
-	if y<65:
+	if y<ly_banner_top:
 		var cutoff=[271,351,431] if not rules.dev() else [314,384,454]
 		if x<180 or (rules.dev() and x<246):return ""
 		if x<cutoff[0]:return "nav0"
 		if x<cutoff[1]:return "nav1"
 		if x<cutoff[2]:return "nav2"
 		return "nav3"
-	if y>=374 and y<423 and x>359:return "boost"
-	if y>=423 and y<551:return "score"
-	if y>=551 and y<596:
+	if y>=ly_banner_top and y<ly_banner_bot+2. and ly_guide_btn.has_point(p):return "guide"
+	if y>=ly_divider_y+3. and y<ly_score_top-5. and x>359:return "boost"
+	if y>=ly_score_top-5. and y<ly_score_bot+1.:
+		if guide_active() and not preview:
+			if ly_guide_open_btn.has_point(p):return "guide_open"
+			if ly_guide_skip_btn.has_point(p):return "guide_skip"
+		return "score"
+	if y>=ly_score_bot+1. and y<ly_hand_btn_y+35.:
 		if x>370:return "sort"
 		if x<184 and selection:return "clear"
 		if x<284 and g.scrolls:return "scroll"
@@ -1453,6 +1774,7 @@ func _gui_input(event):
 	last_input=time
 	if (event is InputEventMouseButton or event is InputEventScreenTouch) and event.pressed:
 		keyboard_focus=false
+		fx.unlock_audio()
 	if event is InputEventMouseMotion:
 		hovered=card_at(event.position)
 		hover_zone=zone_at(event.position)
@@ -1462,27 +1784,39 @@ func _gui_input(event):
 	var x=p.x
 	var y=p.y
 	if phase!="idle":return
-	if y<65:
+	if y<ly_banner_top:
 		if rules.dev() and x>=182 and x<246:
 			if state.practice:start_session(false)
 			else:pages.open("dev_home")
 		else:
 			var cutoff=[271,351,431] if not rules.dev() else [314,384,454]
 			pages.open("settings" if x<180 or x>cutoff[2] else ("journal" if x<cutoff[0] else ("hands" if x<cutoff[1] else "map")))
-	elif y<289:
-		pages.open("tide" if x>376 and y<128 else ("deck" if y>228 and x>396 else "map"))
-	elif y<374:
+	elif y<ly_banner_bot+2.:
+		if ly_guide_btn.has_point(p):
+			pages.open("tutorial")
+			return
+		pages.open("tide" if x>376 and y<ly_wave_rect.end.y+7. else ("deck" if y>ly_stats_y-11. and x>396 else "map"))
+	elif y<ly_divider_y+3.:
 		var i=int((x-91)/(432./state.slots))
 		if x>=91 and i<g.items.size():
 			gear_time[g.items[i]]=time
 			fx.pulse({"source":g.items[i]},i)
 			pages.open("gear",i)
 		else:pages.open("tools")
-	elif y<423:
+	elif y<ly_score_top-5.:
 		if x>359:flip_boost()
 		else:pages.open("tide")
-	elif y<551:pages.open("breakdown" if preview else ("review" if state.last else "hands"))
-	elif y<596:
+	elif y<ly_score_bot+1.:
+		if guide_active() and not preview:
+			if ly_guide_open_btn.has_point(p):
+				pages.open("tutorial")
+				return
+			if ly_guide_skip_btn.has_point(p):
+				command("pref",["guide",false])
+				notify_user("已关闭实时提示，可在「玩法指引」随时开启")
+				return
+		pages.open("breakdown" if preview else ("review" if state.last else "hands"))
+	elif y<ly_hand_btn_y+35.:
 		if x>370:
 			command("pref",["sort","suit" if prefs.sort=="rank" else "rank"])
 			fx.play("cardFan1",-12.,1.2)
@@ -1492,7 +1826,7 @@ func _gui_input(event):
 			fx.play("cardPlace2",-7.)
 		elif x<279 and g.scrolls:pages.open("scroll")
 		else:pages.open("map")
-	elif y<891:
+	elif y<ly_action_y+6.:
 		var id=card_at(p)
 		if id>=0:pick(id)
 
@@ -1520,4 +1854,6 @@ func _unhandled_key_input(event):
 			if i<layout.size():pick(int(layout[i]))
 
 func verify():
-	await preload("res://check.gd").new().run(self)
+	var checker = load("res://check.gd")
+	if checker != null:
+		await checker.new().run(self)

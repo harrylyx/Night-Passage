@@ -18,7 +18,7 @@ test('all ship modifiers, challenges and 120 unique instruments',()=>{
  assert.equal(F.start('A',3).deck.length,40);assert.equal(F.start('A',4).goal,375);
  const gold=F.start('A',5);gold.coins=30;assert.equal(F.earnings(gold).interest,0);assert.equal(F.price(gold,4),3);
  const hard=F.start('D20261217',0,2,true);
- assert.equal(hard.goal,420);assert.equal(hard.throws,2);
+ assert.equal(hard.goal,375);assert.equal(hard.throws,2);
  assert.equal(hard.weather.slice(0,8).filter(k=>!F.hazards.some(h=>h[0]===k)).length,4);
  assert.deepEqual(hard,F.start(hard.seed,0,2,true));
 });
@@ -96,7 +96,7 @@ test('a depleted deck can never strand the player in a storm',()=>{
 });
 test('eight distinct plans can clear all storms with public moves',()=>{
  const {run,plans}=require('./routes.cjs');
- for(const [i,seed] of [0,1,0,3,2,1,1,3].entries()){
+ for(const [i,seed] of [0,1,1,2,0,0,2,3].entries()){
   const g=run(plans[i],'SEA'+seed);
   assert.equal(g.status,'victory',plans[i][0]);assert.equal(g.history.length,24);
   assert.ok(g.history.slice(-12).filter(x=>x.h===plans[i][1]).length>=6,plans[i][0]);
@@ -138,7 +138,7 @@ test('all five different sources trigger a volley and repeat hits count once',()
  assert.equal(F.preview(g,[3]).chain,2);
 });
 test('permanent upgrades, storm cannon, old saves, and the two-hand lock',()=>{
- const g=port();g.coins=72;assert.equal(F.refitShip(g),false);
+ const g=port();g.coins=66;assert.equal(F.refitShip(g),false);
  g.leg=2;delete g.wave;delete g.rig;
  const old=F.upgrade(g);assert.equal(old.rig,0);assert.equal(old.wave,0);
  for(let j=1;j<=3;j++){assert.ok(F.refitShip(old));assert.equal(old.rig,j)}
@@ -146,20 +146,24 @@ test('permanent upgrades, storm cannon, old saves, and the two-hand lock',()=>{
  F.next(old);old.wave=3;old.hazard='lock';old.history=[{h:0}];
  const [id]=old.hand;assert.ok(F.preview(old,[id]).err);
  old.history=[{h:1}];const burst=F.preview(old,[id]);
- assert.equal(burst.b,6);old.round=2;old.history=[{h:0}];assert.equal(F.preview(old,[id]).err,'');
+ assert.equal(burst.b,6);
+ old.hazard='';old.wave=0;assert.equal(F.preview(old,[id]).b,1.5);
+ old.hazard='lock';old.round=2;old.history=[{h:0}];assert.equal(F.preview(old,[id]).err,'');
  old.wave=0;assert.equal(F.preview(old,[id]).buildWave,true);
 });
 test('difficulty ramps and changing shop mix',()=>{
  const g=port();
- for(const [mode,first,last] of [[0,300,120000],[3,354,141600],[1,363,174000],[2,420,222000]]){
+ for(const [mode,first,last] of [[0,300,160000],[3,354,188800],[1,363,232000],[2,375,296000]]){
   g.mode=mode;assert.equal(F.target(g,0),first);assert.equal(F.target(g,23),last);
  }
  g.coins=1000;
- for(const [leg,n] of [[0,2],[2,3],[5,4]]){
+ for(const [leg,na,ns] of [[0,2,2],[2,2,3],[5,2,3]]){
   g.leg=leg;F.reroll(g);
   const offers=g.stock.filter(x=>x.type==='relic').map(x=>x.k);
-  assert.equal(new Set(offers).size,6);assert.equal(offers.filter(k=>F.arsenal[k]).length,n);
-  assert.equal(offers.filter(k=>F.specials[k]).length,1);
+  assert.equal(new Set(offers).size,6);assert.equal(offers.filter(k=>F.arsenal[k]).length,na);
+  assert.equal(offers.filter(k=>F.specials[k]).length,ns);
+  const crate=F.gifts(g);
+  assert.equal(new Set(crate).size,3);assert.ok(crate.some(k=>F.specials[k]));
  }
 });
 test('one dye per visit survives rerolls, workshop purchases and reloads, including old saves',()=>{
@@ -184,9 +188,9 @@ test('one dye per visit survives rerolls, workshop purchases and reloads, includ
   assert.ok(F.yard(restored,'dye',1,1));assert.equal(restored.deck[0].s,1);
  }
 });
-test('SEA3 still reaches the end with one successful dye per port at most',()=>{
+test('tide build still reaches the end with one successful dye per port at most',()=>{
  const {run,plans}=require('./routes.cjs');
- const g=run(plans[5],'SEA3',null,{onDepart(s){assert.ok((s.dyes||0)<=1)}});
- assert.equal(g.status,'victory');assert.equal(g.edits,19);
- assert.equal(g.history.length,24);assert.equal(g.score,722000);
+ const g=run(plans[5],'SEA0',null,{onDepart(s){assert.ok((s.dyes||0)<=1)}});
+ assert.equal(g.status,'victory');assert.equal(g.edits,20);
+ assert.equal(g.history.length,24);assert.equal(g.score,552475);
 });

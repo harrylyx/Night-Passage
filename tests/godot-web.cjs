@@ -92,6 +92,11 @@ async function check(browser, origin, width, height, dpr, crateOnly=false) {
       await page.mouse.wheel(0,-6000)
       await page.waitForTimeout(260)
     }
+    const scrollBottom = async () => {
+      await page.mouse.move(px(270),py(500))
+      await page.mouse.wheel(0,6000)
+      await page.waitForTimeout(260)
+    }
     const cards = [3,16,29,11,24]
     const hand = [...start.state.g.hand].sort((i,j) => {
       const a=start.state.g.deck[i], b=start.state.g.deck[j]
@@ -126,49 +131,56 @@ async function check(browser, origin, width, height, dpr, crateOnly=false) {
       await tap(251,192) // Shipyard tab.
       await tap(453,290) // Edit cards.
       await page.waitForTimeout(350)
-      await drag(85,303,198) // Starts on a visual card.
+      await drag(82,514,290) // Starts on a visual card.
       assert.equal(await calls(),before,'card swipe must not mutate or open a confirmation')
-      await tap(85,303)
-      await tap(268,333)
+      await tap(82,514)
+      await page.waitForTimeout(250)
+      await scrollBottom()
+      await tap(386,765)
       await wait(page,()=>window.__npQa.some(e=>e.request.op==='yardPreview'))
       assert.notEqual((await state()).yard.before.id,12,'touch drag moved the first spade ace off that location')
-      await tap(220,842)
-      await tap(220,842)
+      await tap(270,849)
+      await tap(270,849)
       await resetScroll()
       const afterScrollCheck=await calls()
-      await contact('touchStart',85,303)
+      await contact('touchStart',82,514)
       await contact('touchCancel')
       await page.waitForTimeout(200)
       assert.equal(await calls(),afterScrollCheck)
-      await tap(85,303) // The first visible spade, ace.
+      await tap(82,514) // The first visible spade, ace.
       assert.equal(await calls(),afterScrollCheck,'selecting a card must not charge')
-      await tap(268,333) // Remove preview.
+      await page.waitForTimeout(250)
+      await scrollBottom()
+      await tap(386,765) // Remove preview.
       await wait(page, () => window.__npQa.filter(e=>e.request.op==='yardPreview').length===2)
       const removeId=await page.evaluate(()=>window.__npQa.at(-1).request.args[1])
       assert.equal(saved.g.deck[removeId].s,0)
       assert.equal(saved.g.deck[removeId].r,14)
       assert.equal((await state()).yard.fee,2)
       assert.equal((await state()).yard.after,null)
-      await tap(220,842) // Cancel.
+      await tap(270,849) // Cancel.
       assert.equal(await page.evaluate(()=>window.__npQa.some(e=>e.request.op==='yard')),false)
-      await tap(268,333)
+      await page.waitForTimeout(250)
+      await scrollBottom()
+      await tap(386,765)
       await wait(page, () => window.__npQa.filter(e=>e.request.op==='yardPreview').length===3)
-      await tap(270,470) // Confirm with a distinct tap.
+      await tap(270,465) // Confirm with a distinct tap.
       await wait(page, () => window.__npQa.filter(e=>e.request.op==='yard').length===1)
       const removed=await state()
       assert.equal(removed.g.deck.length,saved.g.deck.length-1)
       assert.equal(removed.g.coins,saved.g.coins-2)
       assert.equal(removed.g.deck.some(card=>card.r===14&&card.s===0),false)
       await page.waitForTimeout(350)
-      await tap(85,303) // King is now the first spade.
-      await tap(268,500) // Change rank.
-      await tap(85,393) // Ace preview.
+      await tap(82,514) // King is now the first spade.
+      await page.waitForTimeout(250)
+      await tap(151,755) // Change rank.
+      await tap(82,415) // Ace preview.
       await wait(page, () => window.__npQa.filter(e=>e.request.op==='yardPreview').length===4)
       const preview=await state()
       assert.equal(preview.yard.before.r,13)
       assert.equal(preview.yard.after.r,14)
       assert.equal(preview.yard.fee,3)
-      await tap(270,470)
+      await tap(270,465)
       await wait(page, () => window.__npQa.filter(e=>e.request.op==='yard').length===2)
       const repaired=await state()
       assert.equal(repaired.g.coins,saved.g.coins-5)
@@ -179,24 +191,25 @@ async function check(browser, origin, width, height, dpr, crateOnly=false) {
       const offerSlot=repaired.shop.stockGroups.foil[0]
       const offer=repaired.g.stock[offerSlot]
       await page.waitForTimeout(350)
-      await tap(85,303)
-      await tap(268,669)
+      await tap(82,514)
+      await page.waitForTimeout(250)
+      await tap(427,408)
       const beforeOffer=await calls()
-      await contact('touchStart',433,227)
+      await contact('touchStart',437,256)
       await contact('touchCancel')
       await page.waitForTimeout(220)
       assert.equal(await calls(),beforeOffer)
-      await tap(433,227)
+      await tap(437,256)
       await wait(page,()=>window.__npQa.at(-1).request.args[0]==='offer')
       const {yard}=await state()
       assert.equal(yard.after.foil,offer.k)
       assert.equal(yard.before.foil,0)
       assert.equal(yard.remaining,0)
-      await tap(220,842) // Cancel the new effect.
+      await tap(270,849) // Cancel the new effect.
       assert.equal(await page.evaluate(()=>window.__npQa.some(e=>e.request.op==='buy')),false)
-      await tap(433,227)
+      await tap(437,256)
       await wait(page,()=>window.__npQa.filter(e=>e.request.args[0]==='offer').length===2)
-      await tap(270,544)
+      await tap(270,538)
       await wait(page,()=>window.__npQa.at(-1).request.op==='buy')
       const enhanced=await state()
       assert.equal(enhanced.g.coins,repaired.g.coins-offer.price)
@@ -268,24 +281,24 @@ async function check(browser, origin, width, height, dpr, crateOnly=false) {
     const held=await page.evaluate(()=>window.__npQa.at(-1))
     assert.deepEqual(held.request.args,[gearSlot,gear.k,true])
     assert.equal(held.response.g.coins,saved.g.coins)
-    await tap(450,197) // Gear management, then the illustrated guide.
+    await tap(450,197) // Gear management tab, then the illustrated guide.
     await page.waitForTimeout(220)
-    await tap(421,206)
+    await tap(441,273)
     await page.waitForTimeout(400)
-    await tap(93,274) // First recommended item on this seed.
+    await tap(90,270) // First recommended item on this seed.
     await page.waitForTimeout(260)
-    await tap(270,675) // Reserve from the item's detail view.
+    await tap(270,676) // Reserve from the item's detail view.
     await wait(page,()=>window.__npQa.at(-1).response.shop?.locked===2)
     const other=await page.evaluate(()=>window.__npQa.at(-1))
     assert.equal(other.request.op,'lockGear')
     assert.equal(other.response.g.coins,saved.g.coins)
     const keptSlot=other.request.args[0]
     assert.equal(other.response.g.stock[keptSlot].locked,true)
-    await tap(145,675)
+    await tap(144,676)
     await page.waitForTimeout(370)
-    await tap(154,842)
+    await tap(270,849)
     await page.waitForTimeout(200)
-    await tap(154,842)
+    await tap(90,197) // Back to the store shelf tab.
     await page.waitForTimeout(230)
     const callsBeforeInspect = await page.evaluate(()=>window.__npQa.length)
     await tap(106,366)

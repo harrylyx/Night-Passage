@@ -16,7 +16,7 @@ const Fleet = (() => {
     ['葫芦',40,4,25,2,'三条加一对'], ['四条',60,7,30,3,'四张相同点数'],
     ['同花顺',100,8,40,4,'五张同花色的顺子']
   ];
-  const targets = [300,800,2000,5000,11000,20000,38000,60000];
+  const targets = [300,800,2000,5000,11500,23000,45000,80000];
   const ports = ['星屿','白沙港','月牙湾','琥珀礁','银浪海峡','失落之都','极光航道','日出海'];
   const hazards = [
     ['reef','暗礁','每手至少打出 3 张，非计分牌也算'],
@@ -65,8 +65,8 @@ const Fleet = (() => {
   const arsenal = {
     phantom:['幽灵船',7,'本段首张弃牌每手追加计分，单牌加成与顺风有效'],
     furnace:['深海熔炉',7,'本局每抛掉 1 张牌，倍率永久 +6'],
-    siren:['海妖之歌',6,'每留 1 张红桃在手，倍率 ×1.65'],
-    dice:['赌徒罗盘',7,'每手各半机会倍率 ×4 或 ×0.5，选牌不改变结果'],
+    siren:['海妖之歌',6,'每留 1 张红桃在手，倍率 ×1.45'],
+    dice:['赌徒罗盘',7,'每手各半机会倍率 ×4 或 ×0.75，选牌不改变结果'],
     wreck:['沉船宝藏',6,'每次花光金币，本局倍率系数 +0.6，起始 ×1'],
     mirage:['海市蜃楼',8,'随机借用一件已装备的计分船具，逐手更换'],
     heart:['潮汐之心',8,'潮能上限 12，每格未花潮能使倍率 +4'],
@@ -91,7 +91,7 @@ const Fleet = (() => {
     shoal:['浅海鱼',5,'计分牌全为 2～6 时，倍率 ×3'],
     chest:['金库',7,'每有 10 金币，倍率系数 +0.45，最高 ×4.6'],
     coinflip:['破釜',5,'金币不超过 4，倍率 ×3'],
-    barrel:['火药桶',5,'本段最后一次出牌，倍率 ×4'],
+    barrel:['火药桶',6,'本段最后一次出牌，倍率 ×4'],
     flag:['黑帆',6,'每少于 52 张牌 1 张，点数 +12'],
     glass:['彩窗',6,'每张带单牌加成的牌计分时，倍率 ×1.6'],
     rudder:['尾舵',5,'本手打出 5 张时，非计分牌每张倍率 +10'],
@@ -160,7 +160,7 @@ const Fleet = (() => {
     reroute:['信风图',5,'本局每次换货，倍率 +4','compass',0],
     shortcut:['飞剪船',6,'每走一次捷径，之后倍率系数 +0.7，起始 ×1','sail',1],
     empty:['空仓',7,'倍率 ×（1 + 空船具位数）','deck',2],
-    guild:['蓝港公会',7,'每件稀有品质的船具使倍率 ×1.6','helm',2],
+    guild:['蓝港公会',7,'每件稀有品质的船具使倍率 ×1.5','helm',2],
     maproom:['观星台',7,'全牌型每升一级，倍率系数 +0.18，起始 ×1','star',2],
     ledger:['航海账簿',6,'本局每用一份航令，之后倍率 +5','deck',1],
     scribe:['抄写员',6,'每段开始时获得一份随机航令，最多存两份','deck',1],
@@ -218,9 +218,8 @@ const Fleet = (() => {
   ];
   for(const [k,r] of Object.entries(specials))qualityGroups[r[4]]+=" "+k;
   const quality=Object.freeze(Object.fromEntries(qualityGroups.flatMap((ids,q)=>ids.split(' ').map(id=>[id,q]))));
-  // Unchanged 2.2 guaranteed-slot membership and order. Gifts/swaps use this
-  // curated, unowned subset of Rare or better; not every rare tool is here.
-  const curated=Object.freeze('phantom furnace dice mirage heart drum twins prism sharkfin chest harpoon astrolabe chain'.split(' '));
+  // Guaranteed-slot Rare+ pool for gifts/swaps, covering core unowned items from arsenal and specials.
+  const curated=Object.freeze('phantom furnace dice mirage heart drum twins prism sharkfin chest harpoon astrolabe chain sovereign chorus portrait salute court relay beacon fracture shrine quad guild maproom'.split(' '));
   const ships=[
     ['探索号','标准牌库与补给',0],
     ['商人号','初始 11 金币，每段少 1 次弃牌',0],
@@ -230,11 +229,11 @@ const Fleet = (() => {
     ['黄金号','没有利息，船具、随机单牌加成与换货便宜 1 金币',18]
   ];
   // Keep the old numeric IDs so existing voyages and records retain their difficulty.
-  const modes=[['常规',1,'标准航程'],['险海',1.45,'前三海域目标 +21% / 29% / 37%，之后 +45%，特殊风暴'],['深渊',1.85,'前三海域目标 +40% / 55% / 70%，之后 +85%，特殊风暴，少一次弃牌'],['劲风',1.18,'目标 +18%，常规风暴']];
+  const modes=[['常规',1,'标准航程'],['险海',1.45,'前三海域目标 +21% / 29% / 37%，之后 +45%，特殊风暴'],['深渊',1.85,'前三海域目标 +25% / 45% / 65%，之后 +85%，特殊风暴，少一次弃牌'],['劲风',1.18,'目标 +18%，常规风暴']];
   const rigging=[
     ['破浪龙骨',16,'破浪时倍率从 ×2 升至 ×3'],
     ['蓄浪帆',24,'每次出牌都能蓄浪，破浪当手除外'],
-    ['雷鸣炮',32,'每场风暴首手倍率 ×2，可与破浪叠加']
+    ['雷鸣炮',26,'每段首手倍率 ×1.5，风暴首手 ×2，可与破浪叠加']
   ];
   const extraStorms=[
     ['silence','静海','本段不能乘风，仍可换弃牌'],
@@ -322,7 +321,7 @@ const Fleet = (() => {
   function port(g){return Math.floor(g.leg/3);}
   function target(g,leg,route='safe'){
     const p=Math.floor(leg/3);
-    const difficulty=g.mode===1?1.21+.08*Math.min(p,3):g.mode===2?1.4+.15*Math.min(p,3):modes[g.mode][1];
+    const difficulty=g.mode===1?1.21+.08*Math.min(p,3):g.mode===2?1.25+.2*Math.min(p,3):modes[g.mode][1];
     const scale=(g.ship===4?125:g.ship===3?112:100)*difficulty*(route==='risk'?1.4:1);
     return Math.ceil((targets[p]||targets[7]*1.65**(p-7))*[1,1.5,2][leg%3]*scale/100-1e-8);
   }
@@ -582,13 +581,13 @@ const Fleet = (() => {
         case 'reroute':effect(0,4*st.rerolls);break;
         case 'shortcut':times(1+.7*st.skips);break;
         case 'empty':times(1+capacity(g)-g.items.length);break;
-        case 'guild':times(1.6**g.items.filter(x=>quality[x]===1).length);break;
+        case 'guild':times(1.5**g.items.filter(x=>quality[x]===1).length);break;
         case 'maproom':times(1+.18*g.levels.reduce((a,b)=>a+b-1,0));break;
         case 'ledger':effect(0,5*st.used);break;
         case 'ration':effect(0,Math.max(0,24-st.ration*4));break;
         case 'furnace':effect(0,g.removed*6);break;
-        case 'siren':heldSteps(c=>!stone(c)&&c.s===1,0,0,1.65);break;
-        case 'dice':times(draw(g,'dice'+g.round)<.5?.5:4);break;
+        case 'siren':heldSteps(c=>!stone(c)&&c.s===1,0,0,1.45);break;
+        case 'dice':times(draw(g,'dice'+g.round)<.5?.75:4);break;
         case 'wreck':times(1+.6*g.broke);break;
         case 'heart':effect(0,stored*4);break;
         case 'drum':effect(0,g.discards*9);break;
@@ -646,7 +645,7 @@ const Fleet = (() => {
     const buildWave=!crest&&(chain>=3||h>=4||gain>=2||g.rig>=2);
     if(chain>=5)step('五件齐鸣',0,0,2);
     if(crest)step('破浪',0,0,g.rig>=1?3:2);
-    if(g.rig>=3&&(hz||g.leg%3===2&&has('harbor'))&&!g.round)step('雷鸣炮',0,0,2);
+    if(g.rig>=3&&!g.round)step('雷鸣炮',0,0,(hz||g.leg%3===2&&has('harbor'))?2:1.5);
     if(boost)step('乘风',0,0,2);
     if(hasLicense(g,6)&&g.scrolls.length)step('远望台',0,0,1.5**g.scrolls.length);
     if(g.pact)step('风契',0,0,3);
@@ -764,15 +763,20 @@ const Fleet = (() => {
     if(g.deck.some(c=>!c.foil))g.stock.push({type:'foil',k:f,price:f+2});
     const pool=Object.keys(arsenal).filter(k=>!taken.has(k));
     const picks=[];
-    const slots=g.leg<2?2:g.leg<5?3:4;
-    for(let i=0;i<slots;i++){
+    for(let i=0;i<2;i++){
       const k=choose(g,'gear'+g.refresh+'-'+i,pool.filter(x=>!picks.includes(x)));
       picks.push(k);
-      const item={type:'relic',k,price:relics[k][1]};
-      if(i<2)g.stock.push(item);else g.stock[4-i]=item;
+      g.stock.push({type:'relic',k,price:relics[k][1]});
     }
-    const special=choose(g,'special'+g.refresh,Object.keys(specials).filter(k=>!taken.has(k)));
-    g.stock.push({type:'relic',k:special,price:relics[special][1]});
+    const spPool=Object.keys(specials).filter(k=>!taken.has(k));
+    const spPicks=[];
+    const spSlots=g.leg<2?2:3;
+    for(let i=0;i<spSlots;i++){
+      const k=choose(g,i?'special'+g.refresh+'-'+i:'special'+g.refresh,spPool.filter(x=>!spPicks.includes(x)));
+      spPicks.push(k);
+      const item={type:'relic',k,price:relics[k][1]};
+      if(!i)g.stock.push(item);else g.stock[3-i]=item;
+    }
     for(const item of g.stock)if(item.type!=='lesson')item.price=price(g,item.price);
     for(const [i,it] of reserved)g.stock[i<0?g.stock.length+i:i]=it;
   }
@@ -862,9 +866,11 @@ const Fleet = (() => {
     return choose(g,label,curated.filter(k=>!g.items.includes(k)));
   }
   function gifts(g){
-    const remaining=Object.keys(arsenal).filter(k=>!g.items.includes(k));
     const picks=[rare(g,'cache')];
-    for(let i=1;i<3;i++)picks.push(choose(g,'cache'+i,remaining.filter(k=>!picks.includes(k))));
+    const aPool=Object.keys(arsenal).filter(k=>!g.items.includes(k)&&!picks.includes(k));
+    picks.push(choose(g,'cache1',aPool));
+    const sPool=Object.keys(specials).filter(k=>!g.items.includes(k)&&!picks.includes(k));
+    picks.push(choose(g,'cache2',sPool));
     return picks;
   }
   function reconcile(g){
