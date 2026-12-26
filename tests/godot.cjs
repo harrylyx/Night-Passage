@@ -328,3 +328,45 @@ test('formal rejects devDeck while developer edits cards freely in play and stor
   assert.equal(dev('devDeck','add',13,1).g.deck.length,57)
   assert.ok(dev('devDeck','hand',56).g.hand.includes(56))
 })
+
+test('exact error reasons for pirate encounter, yard deck limits, and reroll',()=>{
+  // Pirate encounter (eventId === 3): find a seed/leg where eventId is 3.
+  let seed='LUNA10',leg=0
+  for(let l=0;l<40;l++){
+    const probe=F.start(seed);probe.leg=l
+    if(F.eventId(probe)===3){leg=l;break}
+  }
+  const gp=F.start(seed)
+  gp.status='store';gp.leg=leg;gp.coins=10;gp.tide=F.cap(gp)
+  const sp=session()
+  sp('init',JSON.stringify({g:gp}),false)
+  const fullTideErr=sp('encounter',0).error
+  assert.ok(fullTideErr.includes('潮能已满'),fullTideErr)
+
+  gp.tide=0;gp.coins=1
+  sp('init',JSON.stringify({g:gp}),false)
+  const lowGoldErr=sp('encounter',0).error
+  assert.ok(lowGoldErr.includes('金币不足'),lowGoldErr)
+
+  // Yard remove at 24-card floor and deckBefore/deckAfter preview.
+  const gy=F.start('LUNA10')
+  gy.status='store';gy.coins=50;gy.deck=gy.deck.slice(0,24)
+  const sy=session()
+  sy('init',JSON.stringify({g:gy}),false)
+  const rmErr=sy('yardPreview','remove',0).error
+  assert.ok(rmErr.includes('24 张'),rmErr)
+
+  const gOk=F.start('LUNA10')
+  gOk.status='store';gOk.coins=50
+  sy('init',JSON.stringify({g:gOk}),false)
+  const cp=sy('yardPreview','copy',0)
+  assert.equal(cp.yard.deckBefore,52)
+  assert.equal(cp.yard.deckAfter,53)
+
+  const gMax=F.start('LUNA10')
+  gMax.status='store';gMax.coins=50
+  while(gMax.deck.length<80)gMax.deck.push({...gMax.deck[0],id:gMax.deck.length})
+  sy('init',JSON.stringify({g:gMax}),false)
+  const maxErr=sy('yardPreview','copy',0).error
+  assert.ok(maxErr.includes('80 张'),maxErr)
+})

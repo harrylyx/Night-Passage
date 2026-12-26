@@ -8,6 +8,15 @@ func check(cond,label):
 		failures.append(label)
 		push_error("FAIL "+label)
 
+func check_panel_children(node, label):
+	if not is_instance_valid(node):return
+	if node is PanelContainer:
+		check(node.get_child_count()<=1,"single child in PanelContainer "+label+" ("+node.name+")")
+	elif node is Label and node.is_visible_in_tree() and not node.text.is_empty():
+		check(node.size.y>=12.0,"label not collapsed "+label+" ("+node.text.left(12)+") h="+str(node.size.y))
+	for child in node.get_children():
+		check_panel_children(child,label)
+
 func check_glyphs(t):
 	# System fonts can hide missing characters on the Mac that fail on Web.
 	var server=TextServerManager.get_primary_interface()
@@ -160,11 +169,17 @@ func run(t):
 	for name in ["hands","deck","settings","tools","journal","map","atlas","tide","credits","scroll","fleet","tutorial"]:
 		t.pages.open(name)
 		await tree.process_frame
+		await tree.process_frame
 		check(t.pages.current==name,name)
+		check_panel_children(t.pages.container,name)
 		if name=="settings":
 			check(t.pages.scroll.scroll_deadzone==12,"settings scroll drag enabled")
 			for btn in t.pages.list.find_children("*","BaseButton",true,false):
 				check(btn.mouse_filter==Control.MOUSE_FILTER_PASS,"settings button allows scroll drag")
+	t.pages.open("confirm",["LUNA10",1,0,false])
+	await tree.process_frame
+	await tree.process_frame
+	check_panel_children(t.pages.container,"confirm")
 	check(t.engravings.paths.has("scroll"),"scroll engraving icon exists")
 	t.pages.close()
 	check(t.state.developer==t.rules.dev(),"edition identity")
@@ -194,13 +209,19 @@ func run(t):
 	check(t.guide_active() and t.commands[1].highlight and t.selection.size()==5,"guide toggle restores highlights")
 	check(t.phase=="idle" and t.target_heat==0. and t.target_mult_scale==0.,"idle selection triggers no wave preview")
 	t.pages.open("breakdown")
+	check_panel_children(t.pages.container,"breakdown")
 	t.pages.close()
 	t.submit("play")
 	check(t.phase=="score","enter score")
 	await check_animation(t,1)
 	check(t.g.status=="won" and t.g.coins==10 and t.state.score=="300","settlement")
 	t.pages.open("review")
+	check_panel_children(t.pages.container,"review")
 	check(t.pages.replay_index==0 and t.pages.replay_label.text.contains(t.state.last.steps[0].left+" × "+t.state.last.steps[0].right),"replay first step")
+	check(is_instance_valid(t.pages.replay_pin_box) and t.pages.replay_pin_box.get_parent()!=t.pages.list,"replay controls pinned above scroll")
+	t.pages.replay_jump(1)
+	check(t.pages.replay_index==1 and t.pages.replay_label.text!="","replay direct jump")
+	t.pages.replay_move(-1)
 	t.pages.replay_move(1)
 	check(t.pages.replay_index==1 and t.pages.replay_label.text!= "","replay one step")
 	t.pages.replay_toggle()
@@ -213,6 +234,7 @@ func run(t):
 	for page in [["supplies"],["services"],["yard"],["alter",3],["repair",["temper",3]],["event"],["routes"]]:
 		t.pages.open(page[0],page[1] if page.size()==2 else null)
 		await tree.process_frame
+		check_panel_children(t.pages.container,page[0])
 	t.command("buy",[0])
 	check(t.g.items==["hook"] and t.g.coins==6,"buy")
 	t.pages.open("tools")
@@ -379,6 +401,18 @@ func run(t):
 	t.pages.open("yard_confirm",["rank",0,14])
 	t.pages.yard_apply(["rank",0,14])
 	check(t.g.deck[0].r==14 and t.g.coins==gold-5 and t.g.repairs==2,"rank upgrade after removal")
+	t.pages.atlas_quality=3
+	t.pages.open("atlas")
+	await tree.process_frame
+	check(t.pages.atlas_count_label.text.contains("当前显示"),"atlas filter count updated")
+	t.pages.atlas_quality=-1
+	t.pages.open("exchange_confirm",{"slot":0,"index":0,"offer_k":"hook","option":{"old":"hook","sale":2,"finish":0,"balance":5,"tide":0,"ok":false}})
+	await tree.process_frame
+	check_panel_children(t.pages.container,"exchange_confirm")
+	check(t.pages.current=="exchange_confirm","exchange confirm opens without charging")
+	t.pages.open("yard_confirm",["remove",0])
+	await tree.process_frame
+	check_panel_children(t.pages.container,"yard_confirm")
 	if not failures:
 		print("PASS Godot "+("developer | 10 / 21,666,978 / 43,333,956 | 166 steps" if t.rules.dev() else "formal | no developer commands") + " | 300 | shop | refit | voyage | settings | sealed crate | gear locks | builds | card effects")
 	else:print("FAILED ",failures)

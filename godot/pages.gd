@@ -3,17 +3,23 @@ extends Control
 var table
 var title
 var sub
-const HARBOR_SCROLL = ["store","services","crate","inspect_stock","builds","yard","alter","repair","yard_confirm","exchange","event","routes","tools","gear","dev_deck","dev_card","dev_add","dev_swap"]
+const HARBOR_SCROLL = ["store","services","crate","inspect_stock","builds","yard","alter","repair","yard_confirm","exchange","exchange_confirm","event","routes","tools","gear","dev_deck","dev_card","dev_add","dev_swap"]
 var harbor_tab="store"
 const YardCard=preload("res://yard_card.gd")
 const YARD_NAMES={"remove":"移除","copy":"复刻","rank":"改变点数","dye":"改变花色","enchant":"单牌加成","temper":"强化","mark":"印记"}
 var yard_offset=0
 var yard_selected=-1
 var yard_session=""
+var alter_offset=0
+var alter_card_id=-1
 var dev_deck_offset=0
 var crate_key=""
 var crate_revealed=0
 var shelf_offset=0
+var fresh_relics=[]
+var last_stock_relics=[]
+var pending_toast=""
+var pending_toast_tone=Color("8ee8cf")
 var web_cancel_callback
 var list
 var footer
@@ -22,6 +28,7 @@ var arg
 var scrim: ColorRect
 var container
 var scroll
+var scroll_hint: Control
 var g
 var m
 var state
@@ -35,11 +42,22 @@ var hint = ""
 var replay_timer: Timer
 var replay_context = {}
 var replay_label: Label
-var replay_button: Button
+var replay_button
 var replay_index = 0
+var replay_progress: ProgressBar
+var replay_pin_box: VBoxContainer
+var replay_list_box: VBoxContainer
+var replay_expanded = {}
+var replay_step_nodes = {}
 var lab_query = ""
 var lab_results: VBoxContainer
 var lab_slots_label: Label
+var atlas_query = ""
+var atlas_quality = -1
+var atlas_seen = 0
+var atlas_kind = ""
+var atlas_results: VBoxContainer
+var atlas_count_label: Label
 
 func _ready():
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -72,6 +90,11 @@ func close():
 		replay_timer.queue_free()
 		replay_timer=null
 	replay_context={}
+	replay_pin_box=null
+	replay_list_box=null
+	replay_progress=null
+	replay_step_nodes={}
+	scroll_hint=null
 	hide()
 	if container:
 		container.queue_free()
@@ -86,13 +109,13 @@ func back():
 	if back_key=="":close()
 	else:open(back_key,back_arg)
 
-func notice(msg):
+func notice(msg,tone=Color("ffb08d")):
 	note_token+=1
 	var ticket=note_token
 	sub.text=msg
-	sub.add_theme_color_override("font_color",Color("ffb08d"))
-	await get_tree().create_timer(1.65).timeout
-	if ticket==note_token and visible:
+	sub.add_theme_color_override("font_color",tone)
+	await get_tree().create_timer(3.0).timeout
+	if ticket==note_token and visible and is_instance_valid(sub):
 		sub.text=hint
 		sub.add_theme_color_override("font_color",table.LIGHT)
 
@@ -192,7 +215,10 @@ func toggle_row(icon_key,label_text,desc_text,checked:bool,cb:Callable):
 	var info=harbor_stack(line,2)
 	info.size_flags_vertical=SIZE_SHRINK_CENTER
 	fixed_label(info,label_text,19,IVORY)
-	if desc_text:fixed_label(info,desc_text,14,Color("8eaab3"))
+	if desc_text:
+		var td=fixed_label(info,desc_text,15,Color("b6cfd6"))
+		td.size_flags_horizontal=SIZE_EXPAND_FILL
+		td.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var pill_wrap=CenterContainer.new()
 	pill_wrap.mouse_filter=MOUSE_FILTER_IGNORE
 	pill_wrap.custom_minimum_size=Vector2(62,32)
@@ -219,22 +245,25 @@ func toggle_row(icon_key,label_text,desc_text,checked:bool,cb:Callable):
 	return b
 
 func nav_row(icon_key,title_text,desc_text,cb:Callable,badge="",accent=false):
-	var b=card_button(cb,accent,62,0)
-	b.accessibility_name=title_text+(("，"+badge) if badge else "")
-	list.add_child(b)
-	var line=harbor_line(b,12)
-	line.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	line.offset_left=14
-	line.offset_right=-14
+	var wrap=MarginContainer.new()
+	wrap.size_flags_horizontal=SIZE_EXPAND_FILL
+	wrap.mouse_filter=MOUSE_FILTER_PASS
+	list.add_child(wrap)
+	var b=card_button(cb,accent,64,0)
+	b.size_flags_vertical=SIZE_EXPAND_FILL
+	b.accessibility_name=title_text+(("，"+desc_text) if desc_text else "")+(("，"+badge) if badge else "")
+	wrap.add_child(b)
+	var pad=margin(wrap,14,14,10,10)
+	var line=harbor_line(pad,12)
 	harbor_icon(icon_key,line,25,BRASS if accent else Color("9cd4d6"))
-	var info=harbor_stack(line,2)
+	var info=harbor_stack(line,3)
 	info.size_flags_vertical=SIZE_SHRINK_CENTER
 	fixed_label(info,title_text,19,BRASS if accent else IVORY)
 	if desc_text:
-		var d=txt(desc_text,14,Color("8eaab3"),info)
-		d.max_lines_visible=1
-		d.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	if badge:fixed_label(line,badge,15,table.MINT if not accent else BRASS)
+		txt(desc_text,15,Color("c4dae0"),info)
+	if badge:
+		var bl=fixed_label(line,badge,15,table.MINT if not accent else BRASS)
+		bl.size_flags_horizontal=SIZE_SHRINK_END
 	if cb.is_valid():harbor_icon("arrow",line,18,BRASS if accent else Color("6f93a3"))
 	return b
 
@@ -309,6 +338,9 @@ func open(key,value=null):
 	if key=="supplies":key="store"
 	if key in ["store","services","tools"]:harbor_tab=key
 	if prev=="yard" and is_instance_valid(scroll):yard_offset=scroll.scroll_vertical
+	if prev=="alter" and is_instance_valid(scroll):
+		alter_offset=scroll.scroll_vertical
+		alter_card_id=int(arg) if arg!=null else -1
 	if prev=="dev_deck" and is_instance_valid(scroll):dev_deck_offset=scroll.scroll_vertical
 	if prev=="store" and is_instance_valid(scroll):
 		shelf_offset=scroll.scroll_vertical
@@ -324,8 +356,12 @@ func open(key,value=null):
 			yard_offset=0
 			yard_selected=-1
 		old_offset=yard_offset
+	if key=="alter" and prev in ["repair","yard_confirm"] and int(value)==alter_card_id:
+		old_offset=alter_offset
 	if key=="dev_deck" and prev in ["dev_card","dev_add"]:
 		old_offset=dev_deck_offset
+	if key=="review":
+		replay_expanded={}
 	current=key
 	arg=value
 	visible=true
@@ -333,9 +369,14 @@ func open(key,value=null):
 	note_token+=1
 	if key in ["store","services","routes"] or (key=="tools" and g.status=="store"):
 		port_page(key)
-		if prev in ["inspect_stock","crate","tools","gear","settings","event","routes"] and key=="store" and is_instance_valid(scroll) and key!=prev:
+		if prev in ["inspect_stock","crate","tools","gear","settings","event","routes","exchange","exchange_confirm"] and key=="store" and is_instance_valid(scroll) and key!=prev:
 			old_offset=shelf_offset
 		if old_offset:scroll.set_deferred("scroll_vertical",old_offset)
+		if pending_toast!="":
+			var msg=pending_toast
+			var tone=pending_toast_tone
+			pending_toast=""
+			notice(msg,tone)
 		return
 	var dark=ColorRect.new()
 	dark.color=Color("06141f") if g.status=="store" else Color("020d1cb8")
@@ -353,7 +394,7 @@ func open(key,value=null):
 	var top=harbor_line(col,8)
 	if key=="inspect_stock":
 		var left_pad=Control.new()
-		left_pad.custom_minimum_size=Vector2(48,48)
+		left_pad.custom_minimum_size=Vector2(50,50)
 		left_pad.mouse_filter=MOUSE_FILTER_IGNORE
 		top.add_child(left_pad)
 	title=txt("",26,table.GOLD,top)
@@ -363,13 +404,17 @@ func open(key,value=null):
 	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	if key not in ["end"]:
 		var xbtn=harbor_action("",back,top,"close","close")
-		xbtn.custom_minimum_size=Vector2(48,48)
+		xbtn.custom_minimum_size=Vector2(50,50)
 		xbtn.size_flags_horizontal=SIZE_SHRINK_END
 		xbtn.accessibility_name="关闭"
 	sub=txt("",16,table.LIGHT,col)
 	if key=="inspect_stock":
 		sub.autowrap_mode=TextServer.AUTOWRAP_OFF
 		sub.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	if key=="review":
+		replay_pin_box=VBoxContainer.new()
+		replay_pin_box.add_theme_constant_override("separation",6)
+		col.add_child(replay_pin_box)
 	scroll=ScrollContainer.new()
 	quiet_scroll()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -381,6 +426,18 @@ func open(key,value=null):
 	list.size_flags_horizontal=SIZE_EXPAND_FILL
 	list.mouse_filter=MOUSE_FILTER_PASS
 	scroll.add_child(list)
+	if key not in ["end","inspect_stock"]:
+		var hint_bar=harbor_panel(col,Color("0d2536e8"),Color("395f73"),0,4)
+		hint_bar.mouse_filter=MOUSE_FILTER_IGNORE
+		var hl=harbor_line(hint_bar,6)
+		hl.alignment=BoxContainer.ALIGNMENT_CENTER
+		fixed_label(hl,"下方还有更多内容",14,BRASS)
+		harbor_icon("arrow",hl,14,BRASS)
+		scroll_hint=hint_bar
+		scroll_hint.visible=false
+		var vbar=scroll.get_v_scroll_bar()
+		vbar.changed.connect(update_scroll_hint)
+		vbar.value_changed.connect(func(_v):update_scroll_hint())
 	footer=HBoxContainer.new()
 	footer.add_theme_constant_override("separation",10)
 	col.add_child(footer)
@@ -406,9 +463,9 @@ func open(key,value=null):
 		"fleet","confirm":voyage()
 		"hands","journal","deck","map","breakdown","review","tide","scroll","credits":guide()
 		"gear","tools","atlas","builds":equipment()
-		"yard","alter","repair","yard_confirm","exchange","event":harbor()
+		"yard","alter","repair","yard_confirm","exchange","exchange_confirm","event":harbor()
 	harbor_drag_buttons(list)
-	if key not in ["end","store","services","inspect_stock"]:
+	if key not in ["end","store","services","inspect_stock","exchange_confirm"]:
 		if key in ["crate","yard","alter","repair","yard_confirm","exchange","event","routes","dev_deck","dev_card","dev_add","dev_swap"]:
 			var go_back=harbor_action("返回",back,footer)
 			go_back.face_width=188
@@ -418,11 +475,23 @@ func open(key,value=null):
 		row("退出演示",table.start_session.bind(false),true,footer)
 	relayout()
 	call_deferred("relayout")
+	call_deferred("update_scroll_hint")
 	if prev=="" and not table.prefs.calm:
 		var y=container.position.y
 		container.position.y+=16
 		container.create_tween().tween_property(container,"position:y",y,.19).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	if old_offset:scroll.set_deferred("scroll_vertical",old_offset)
+	if pending_toast!="":
+		var msg2=pending_toast
+		var tone2=pending_toast_tone
+		pending_toast=""
+		notice(msg2,tone2)
+
+func update_scroll_hint():
+	if not is_instance_valid(scroll_hint) or not is_instance_valid(scroll):return
+	var vbar=scroll.get_v_scroll_bar()
+	var can_more=vbar.max_value>vbar.page+12.0 and vbar.value+vbar.page<vbar.max_value-12.0
+	scroll_hint.visible=can_more
 
 func guide_active() -> bool:
 	return g!=null and table.prefs!=null and bool(table.prefs.get("guide",false)) and not state.get("practice",false)
@@ -436,7 +505,8 @@ func tutorial():
 		["wave","2. 顺风、潮能与破浪","每张参与计分的顺风花色牌积 1 格潮能。满 3 格时出牌前点「乘风 ×2」可令本手倍率翻倍；点顺风栏还可花 2 格换 1 次弃牌。打出顺子及以上、触发至少 3 件船具或单手获至少 2 格潮能都会蓄 1 层浪，蓄满 3/3 下一手自动「破浪」倍率翻倍。"],
 		["anchor","3. 进港购物与船坞改造","货架上的「船具」出牌时从左到右自动触发。点图案先看效果，点价格才扣款，免费「锁定」可留到下港。远洋箱可免费揭晓三件后再决定是否花 6 金币带走一件。航令在牌桌使用。船坞可升级牌型、给单牌叠加加成/强化/印记或移除废牌。「船具管理 › 构筑推荐」可查看搭配。"],
 		["light","4. 首航开局建议（种子 LUNA10）","第一步：选三张 5 和两张 K 组成「葫芦」，一手打出 75 × 4 = 300 分直接过关。第二步：进港领 10 金币，先买 1 件易触发的船具，留些金币赚利息（每 5 金币每段生 1 利息）或到船坞升级常用牌型。第三步：离港选航线继续航行，每海域第 3 段会遭遇「风暴」规则。"],
-		["helm","5. 实用操作与快捷键","点已装船具可查看详情并左右调整顺序，先加点再乘倍收益更高。键盘 1～0 选牌，空格出牌或跳过动画，D 弃牌，B 乘风，Esc 返回。"]
+		["helm","5. 实用操作与快捷键","点已装船具可查看详情并左右调整顺序，先加点再乘倍收益更高。键盘 1～0 选牌，空格出牌或跳过动画，D 弃牌，B 乘风，Esc 返回。"],
+		["star","6. 词条说明与无尽海","计分牌（金勾）计入点数和词条，非计分牌（蓝线）仅满足出牌张数限制。加成 / 强化 / 印记分占三栏，可同时保留。穿越第 8 海域后进入无尽海：保留全部船具、牌库、牌型等级与金币，目标分逐段提高。"]
 	]
 	for item in cards:
 		var panel=harbor_panel(list,Color("0f2839"),Color("2f5569"),3,12)
@@ -445,7 +515,7 @@ func tutorial():
 		var info=harbor_stack(line,4)
 		info.size_flags_vertical=SIZE_SHRINK_CENTER
 		fixed_label(info,item[1],19,IVORY)
-		txt(item[2],15,Color("bed4db"),info)
+		txt(item[2],16,Color("d1e2e7"),info)
 	nav_row("deck","查看全部牌型与等级","查看高牌到同花顺的起步点数与倍率",open.bind("hands"))
 	if not state.practice and (g.seed!="LUNA10" or int(g.leg)>0 or int(g.round)>0):
 		nav_row("light","重开首航教学局","使用种子 LUNA10 从第 1 段重新练习",open.bind("confirm",["LUNA10",0,0,false]))
@@ -486,23 +556,23 @@ func settings():
 func voyage():
 	if current=="fleet":
 		back_key="settings"
-		frame("开启新航程","最远抵达 %d 段"%state.log.furthest)
 		if arg==null:
 			launch_ship=int(g.ship)
 			launch_mode=int(g.mode)
 		else:
 			launch_ship=arg[0]
 			launch_mode=arg[1]
-		section_head("船只")
+		frame("开启新航程","已选：%s · %s   ·   最远抵达 %d 段"%[m.ships[launch_ship][0],m.modes[launch_mode][0],state.log.furthest])
+		section_head("选择船只","点击切换")
 		for i in m.ships.size():
 			var s=m.ships[i]
 			var locked=s[2]>state.log.furthest
 			var badge=("已选" if i==launch_ship else "") if not locked else "%d 段解锁"%s[2]
 			nav_row("lock" if locked else "sail",s[0],s[1],Callable() if locked else open.bind("fleet",[i,launch_mode]),badge,i==launch_ship and not locked)
-		section_head("海况")
+		section_head("选择海况","点击切换")
 		for i in [0,3,1,2]:
 			nav_row("wave",m.modes[i][0],m.modes[i][2],open.bind("fleet",[launch_ship,i]),"已选" if i==launch_mode else "",i==launch_mode)
-		section_head("航线种子")
+		section_head("航线种子与挑战")
 		if table.platform.allow_text_input():
 			seed=LineEdit.new()
 			seed.max_length=12
@@ -513,7 +583,8 @@ func voyage():
 			seed.add_theme_stylebox_override("normal",style(Color("0b2030"),Color("456a7f"),12))
 			seed.add_theme_stylebox_override("focus",style(Color("0f293c"),BRASS,12))
 			list.add_child(seed)
-			row("使用此种子出航",custom_seed)
+			var use_b=harbor_action("使用此种子出航",custom_seed,list,"plain")
+			use_b.face_height=46
 		else:
 			nav_row("star","星海航道","预设种子 STAR77，常规海况",open.bind("confirm",["STAR77",launch_ship,launch_mode,false]))
 			nav_row("wave","高潮挑战","预设种子 TIDE42，强风潮汐",open.bind("confirm",["TIDE42",launch_ship,launch_mode,false]))
@@ -522,11 +593,20 @@ func voyage():
 		nav_row("light","首航教学","种子 LUNA10，练习组成葫芦",open.bind("confirm",["LUNA10",0,0,false]))
 		row("随机出航",random_seed,true,footer)
 	else:
-		frame("确认出航",m.ships[int(arg[1])][0]+"   ·   "+m.modes[int(arg[2])][0]+"   ·   "+arg[0])
+		var ship_info=m.ships[int(arg[1])]
+		var mode_info=m.modes[int(arg[2])]
+		frame("确认出航",ship_info[0]+"   ·   "+mode_info[0]+"   ·   "+arg[0])
 		back_key="fleet"
 		back_arg=[launch_ship,launch_mode]
-		txt("新航程会替换当前进度，已获得的成就和船具图鉴将保留。")
-		act("确认开启新航程","new",arg,"",true)
+		var sum_panel=harbor_panel(list,Color("0f2839"),Color("c49c5d"),3,12)
+		var sum_stack=harbor_stack(sum_panel,6)
+		fixed_label(sum_stack,"船只 · "+ship_info[0],18,BRASS)
+		txt(ship_info[1],15,IVORY,sum_stack)
+		fixed_label(sum_stack,"海况 · "+mode_info[0],18,table.MINT)
+		txt(mode_info[2],15,IVORY,sum_stack)
+		fixed_label(sum_stack,"航线种子 · "+str(arg[0]),16,Color("d1e2e7"))
+		txt("新航程会替换当前进度，已获得的成就和船具图鉴将保留。",17,Color("d1e2e7"))
+		harbor_action("确认开启新航程",table.command.bind("new",arg,""),list,"sail","sail")
 
 func custom_seed():
 	var v=seed.text.strip_edges().to_upper()
@@ -572,7 +652,7 @@ func guide():
 				var head=harbor_line(info,8)
 				fixed_label(head,h[0],20,IVORY)
 				fixed_label(head,"Lv.%d"%lv,15,BRASS)
-				fixed_label(info,h[5],14,Color("8eaab3"))
+				txt(h[5],14,Color("b6cfd6"),info)
 				var nums=harbor_line(line,4)
 				nums.size_flags_horizontal=SIZE_SHRINK_END
 				nums.size_flags_vertical=SIZE_SHRINK_CENTER
@@ -637,35 +717,70 @@ func guide():
 			frame("上手复盘" if current=="review" else "本手预览",m.hands[int(p.h)][0]+"    ·    "+p.total+" 分")
 			var first=p.steps[0]
 			var final_step=p.steps[-1]
-			txt("牌型起步   %s × %s  到  最终   %s × %s"%[first.left,first.right,final_step.left,final_step.right],19,table.GOLD)
 			if current=="breakdown":
-				txt("金色勾为计分，蓝色横线只出牌、不计分")
-				if p.err:txt(p.err,17,Color("ffb08d"))
+				if state.hazard:
+					var hbox=harbor_panel(list,Color("231a1c"),Color("c47d64"),3,10)
+					var hz_stack=harbor_stack(hbox,4)
+					fixed_label(hz_stack,"本段风暴限制 · "+state.hazard[1],17,Color("ffb89a"))
+					txt(state.hazard[2],15,IVORY,hz_stack)
+				var sum_box=harbor_panel(list,Color("0f2839"),Color("2f5569"),0,10)
+				var sum_stack=harbor_stack(sum_box,4)
+				txt("起步  %s × %s   ›   最终  %s × %s"%[first.left,first.right,final_step.left,final_step.right],17,table.GOLD,sum_stack)
+				txt("金色勾计入点数与词条，蓝色横线仅用于凑足出牌张数。",15,Color("c8dde3"),sum_stack)
+				if p.err:
+					var ebox=harbor_panel(list,Color("2e191e"),Color("e5968b"),0,10)
+					txt(p.err,16,Color("ffd0c4"),ebox)
 			else:
 				replay_context=p
 				replay_index=0
-				replay_label=txt("",20,table.MINT)
+				var pin=replay_pin_box if is_instance_valid(replay_pin_box) else list
+				var head_box=harbor_panel(pin,Color("0e2536"),Color("c49c5d"),3,10)
+				var hstack=harbor_stack(head_box,6)
+				txt("起步  %s × %s   ›   最终  %s × %s"%[first.left,first.right,final_step.left,final_step.right],15,BRASS,hstack)
+				replay_label=txt("",18,table.MINT,hstack)
+				replay_progress=ProgressBar.new()
+				replay_progress.show_percentage=false
+				replay_progress.custom_minimum_size.y=8
+				replay_progress.max_value=maxi(1,p.steps.size()-1)
+				replay_progress.add_theme_stylebox_override("background",style(Color("081924"),Color("294a5e"),0))
+				replay_progress.add_theme_stylebox_override("fill",style(table.MINT,Color.TRANSPARENT,0))
+				hstack.add_child(replay_progress)
 				var controls=HBoxContainer.new()
 				controls.add_theme_constant_override("separation",8)
-				list.add_child(controls)
-				row("上一步",replay_move.bind(-1),false,controls)
-				replay_button=row("播放",replay_toggle,true,controls)
-				row("下一步",replay_move.bind(1),false,controls)
+				pin.add_child(controls)
+				var prev_b=harbor_action("上一步",replay_move.bind(-1),controls,"plain")
+				prev_b.face_height=42
+				prev_b.custom_minimum_size=Vector2(75,54)
+				replay_button=harbor_action("播放",replay_toggle,controls,"sail")
+				replay_button.face_height=42
+				replay_button.custom_minimum_size=Vector2(75,54)
+				var next_b=harbor_action("下一步",replay_move.bind(1),controls,"plain")
+				next_b.face_height=42
+				next_b.custom_minimum_size=Vector2(75,54)
 				replay_timer=Timer.new()
 				replay_timer.wait_time=.42
 				replay_timer.timeout.connect(replay_advance)
 				add_child(replay_timer)
+				replay_list_box=VBoxContainer.new()
+				replay_list_box.add_theme_constant_override("separation",6)
+				replay_list_box.size_flags_horizontal=SIZE_EXPAND_FILL
+				list.add_child(replay_list_box)
+				build_replay_list()
 				replay_update()
+				return
 			heading("完整计分步骤")
 			for step in p.steps:
-				txt(step.name+"   "+step.get("add","")+"     "+step.left+" × "+step.right,17,table.GOLD if step.get("source") else table.LIGHT)
+				txt(step.name+"   "+step.get("add","")+"     "+step.left+" × "+step.right,16,table.GOLD if step.get("source") else table.LIGHT)
 		"tide":
 			frame("顺风与破浪","顺风   ·   "+m.suitsCN[int(g.breeze)]+"     潮能 %d / %d"%[g.tide,state.cap])
-			txt("每张参与计分的顺风牌通常积 1 格潮能。出牌前点乘风可花 3 格，让本手倍率翻倍。")
-			if g.status=="play":act("花 2 格潮能换一次弃牌","navigate",[],"",true)
+			txt("每张参与计分的顺风牌通常积 1 格潮能。出牌前点乘风可花 3 格，让本手倍率翻倍。",16,Color("d1e2e7"))
+			if g.status=="play":
+				var nav_ok=g.tide>=2
+				var nav_b=harbor_action("花 2 格潮能换一次弃牌" if nav_ok else "潮能不足（需 2 格）",table.command.bind("navigate",[]) if nav_ok else Callable(),list,"sail")
+				nav_b.face_height=48
 			heading("蓄浪   %d / 3"%g.wave)
-			txt("打出顺子或更高牌型、触发至少三件船具、或一手获得至少 2 格潮能，均可蓄一层浪。蓄满后，下一手自动破浪，倍率 ×%d。"%[3 if g.rig else 2])
-			go("查看船具","tools")
+			txt("打出顺子或更高牌型、触发至少三件船具、或一手获得至少 2 格潮能，均可蓄一层浪。蓄满后，下一手自动破浪，倍率 ×%d。"%[3 if g.rig else 2],16,Color("d1e2e7"))
+			harbor_action("查看船具",open.bind("tools"),list,"plain","deck").face_height=46
 		"scroll":
 			frame("航令","最多持有 2 份，在牌桌使用")
 			if g.scrolls.is_empty():
@@ -716,11 +831,105 @@ func guide():
 			txt(FileAccess.get_file_as_string("res://CREDITS.txt"),15)
 			txt(Engine.get_license_text(),14)
 
+func set_replay_button_text(s: String):
+	if not is_instance_valid(replay_button):return
+	if replay_button is Keycap:
+		replay_button.caption=s
+		replay_button.queue_redraw()
+	else:
+		replay_button.text=s
+
+func replay_groups(steps: Array) -> Array:
+	var groups=[]
+	var i=0
+	while i<steps.size():
+		var s=steps[i]
+		var key=str(s.get("source",""))+"|"+str(s.name)
+		var j=i+1
+		while j<steps.size() and (str(steps[j].get("source",""))+"|"+str(steps[j].name))==key:
+			j+=1
+		groups.append({"start":i,"end":j-1,"count":j-i,"key":"%d_%s"%[i,key]})
+		i=j
+	return groups
+
+func build_replay_list():
+	if not is_instance_valid(replay_list_box) or replay_context.is_empty():return
+	for ch in replay_list_box.get_children():
+		replay_list_box.remove_child(ch)
+		ch.queue_free()
+	replay_step_nodes={}
+	var steps=replay_context.steps
+	for grp in replay_groups(steps):
+		var collapsible=grp.count>=3
+		var expanded=bool(replay_expanded.get(grp.key,false))
+		if collapsible and not expanded:
+			var first_s=steps[grp.start]
+			var last_s=steps[grp.end]
+			var active=replay_index>=grp.start and replay_index<=grp.end
+			var gb=card_button(func():
+				replay_expanded[grp.key]=true
+				build_replay_list()
+				replay_update()
+			,active,46,8)
+			gb.name="ReplayGroup_%d"%grp.start
+			replay_list_box.add_child(gb)
+			var gl=harbor_line(gb,8)
+			gl.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+			gl.offset_left=10
+			gl.offset_right=-10
+			var g_lbl=fixed_label(gl,"%s × %d 次"%[first_s.name,grp.count],16,BRASS if active else table.GOLD)
+			g_lbl.size_flags_horizontal=SIZE_EXPAND_FILL
+			g_lbl.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+			fixed_label(gl,"点开",14,PALE)
+			var r_lbl=fixed_label(gl,"%s × %s"%[last_s.left,last_s.right],15,table.MINT if active else table.LIGHT)
+			r_lbl.size_flags_horizontal=SIZE_SHRINK_END
+			r_lbl.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+			for idx in range(grp.start,grp.end+1):
+				replay_step_nodes[idx]=gb
+		else:
+			if collapsible:
+				var hd=harbor_action("收起 %s × %d"%[steps[grp.start].name,grp.count],func():
+					replay_expanded[grp.key]=false
+					build_replay_list()
+					replay_update()
+				,replay_list_box,"link")
+				hd.face_height=34
+				hd.custom_minimum_size=Vector2(75,40)
+			for idx in range(grp.start,grp.end+1):
+				var step=steps[idx]
+				var active=idx==replay_index
+				var sb=card_button(replay_jump.bind(idx),active,42,7)
+				sb.name="ReplayStep_%d"%idx
+				replay_list_box.add_child(sb)
+				var sl=harbor_line(sb,8)
+				sl.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+				sl.offset_left=10
+				sl.offset_right=-10
+				fixed_label(sl,"%d."%(idx+1),14,BRASS if active else Color("8ba7b2"))
+				var s_lbl=fixed_label(sl,step.name+" "+step.get("add",""),16,IVORY if active else (table.GOLD if step.get("source") else table.LIGHT))
+				s_lbl.size_flags_horizontal=SIZE_EXPAND_FILL
+				s_lbl.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+				var rl=fixed_label(sl,"%s × %s"%[step.left,step.right],15,table.MINT if active else PALE)
+				rl.size_flags_horizontal=SIZE_SHRINK_END
+				rl.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+				replay_step_nodes[idx]=sb
+	harbor_drag_buttons(replay_list_box)
+
+func replay_jump(idx: int):
+	if replay_context.is_empty():return
+	replay_index=clampi(idx,0,replay_context.steps.size()-1)
+	replay_update()
+
 func replay_update():
 	if replay_context.is_empty():return
 	var n=replay_context.steps.size()
 	var step=replay_context.steps[replay_index]
 	replay_label.text="%d / %d   %s %s   %s × %s"%[replay_index+1,n,step.name,step.get("add",""),step.left,step.right]
+	if is_instance_valid(replay_progress):replay_progress.value=replay_index
+	if is_instance_valid(replay_list_box):
+		build_replay_list()
+		if replay_step_nodes.has(replay_index) and is_instance_valid(scroll):
+			scroll.call_deferred("ensure_control_visible",replay_step_nodes[replay_index])
 
 func replay_move(delta):
 	replay_index=clampi(replay_index+delta,0,replay_context.steps.size()-1)
@@ -730,7 +939,7 @@ func replay_advance():
 	if replay_index < replay_context.steps.size()-1:replay_move(1)
 	if replay_index >= replay_context.steps.size()-1:
 		replay_timer.stop()
-		replay_button.text="重播"
+		set_replay_button_text("重播")
 
 func replay_toggle():
 	if replay_timer.is_stopped():
@@ -738,10 +947,10 @@ func replay_toggle():
 			replay_index=0
 			replay_update()
 		replay_timer.start()
-		replay_button.text="暂停"
+		set_replay_button_text("暂停")
 	else:
 		replay_timer.stop()
-		replay_button.text="播放"
+		set_replay_button_text("播放")
 
 func ranked_builds():
 	var ranked=[]
@@ -806,14 +1015,95 @@ func build_card(entry):
 		harbor_icon(k,face,58,Color.WHITE,true).size_flags_horizontal=SIZE_SHRINK_CENTER
 		fixed_label(face,item.title,16,IVORY).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		fixed_label(face,status,15,ink).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	txt(plan.tip,17,PALE,stack)
+	txt(plan.tip,16,Color("d1e2e7"),stack)
+	var missing=plan.keys.size()-entry.owned
+	var hint_text=("已集齐全部 5 件核心船具" if missing==0 else "尚差 %d 件（商店刷新、锁定或远洋箱获取）"%missing)
+	hint_text+=" · " + ("点图标查看或免费试装" if (table.rules.dev() and not state.practice) else "点图标查看效果与购买")
+	txt(hint_text,14,table.MINT if missing==0 else Color("a9c5ce"),stack)
+
+func atlas_matches_kind(desc: String, kind: String) -> bool:
+	if kind=="":return true
+	if kind=="chips":return desc.contains("点数")
+	if kind=="mult":return desc.contains("倍率") or desc.contains("×")
+	if kind=="hold":return desc.contains("留牌") or desc.contains("留在手")
+	if kind=="gold":return desc.contains("金币") or desc.contains("利息") or desc.contains("卖")
+	if kind=="tide":return desc.contains("潮能") or desc.contains("顺风") or desc.contains("破浪")
+	return true
+
+func atlas_filter_refresh():
+	if not is_instance_valid(atlas_results):return
+	for ch in atlas_results.get_children():
+		atlas_results.remove_child(ch)
+		ch.queue_free()
+	var q=atlas_query.strip_edges().to_lower()
+	var shown=0
+	for key in m.relics:
+		var desc=m.relics[key]
+		var tier=int(m.quality[key])
+		var seen=key in state.log.seen
+		if atlas_quality>=0 and tier!=atlas_quality:continue
+		if atlas_seen==1 and not seen:continue
+		if atlas_seen==2 and seen:continue
+		if not atlas_matches_kind(desc[2],atlas_kind):continue
+		if q!="" and not (desc[0]+" "+desc[2]+" "+m.qualities[tier][0]).to_lower().contains(q):continue
+		shown+=1
+		var b=row(desc[0]+"   ·   "+m.qualities[tier][0]+("   已发现" if seen else "   未发现")+"\n"+desc[2],Callable(),false,atlas_results)
+		style_gear_row(b,key)
+	if shown==0:txt("没有对应船具，请切换条件。",16,PALE,atlas_results)
+	if is_instance_valid(atlas_count_label):
+		atlas_count_label.text="已发现 %d / %d   ·   当前显示 %d 件"%[state.log.seen.size(),m.relics.size(),shown]
+	harbor_drag_buttons(atlas_results)
 
 func equipment():
 	if current=="atlas":
 		frame("船具图鉴","已发现 %d / %d"%[state.log.seen.size(),m.relics.size()])
-		for key in m.relics:
-			var desc=m.relics[key]
-			gear_row(key,desc[0]+"   ·   "+m.qualities[int(m.quality[key])][0]+("   已发现" if key in state.log.seen else "")+"\n"+desc[2])
+		if table.platform.allow_text_input():
+			var search=LineEdit.new()
+			search.placeholder_text="搜索船具名称或效果"
+			search.custom_minimum_size.y=46
+			search.add_theme_font_override("font",table.small)
+			search.add_theme_font_size_override("font_size",18)
+			search.add_theme_stylebox_override("normal",style(Color("0b2030"),Color("3c6075"),10))
+			search.add_theme_stylebox_override("focus",style(Color("0f293c"),BRASS,10))
+			search.text=atlas_query
+			search.text_changed.connect(func(v):
+				atlas_query=v
+				atlas_filter_refresh()
+			)
+			list.add_child(search)
+		var qbar=harbor_line(list,6)
+		for spec in [[-1,"全部"],[0,"普通"],[1,"稀有"],[2,"史诗"],[3,"传说"]]:
+			var qb=harbor_action(spec[1],func():
+				atlas_quality=spec[0]
+				open("atlas")
+			,qbar,"upgrade" if atlas_quality==spec[0] else "plain")
+			qb.face_height=36
+			qb.font_size=15
+			qb.custom_minimum_size=Vector2(60,44)
+		var sbar=harbor_line(list,6)
+		for spec in [[0,"全部"],[1,"已发现"],[2,"未发现"]]:
+			var sb=harbor_action(spec[1],func():
+				atlas_seen=spec[0]
+				open("atlas")
+			,sbar,"upgrade" if atlas_seen==spec[0] else "plain")
+			sb.face_height=36
+			sb.font_size=15
+			sb.custom_minimum_size=Vector2(68,44)
+		var kbar=harbor_line(list,5)
+		for spec in [["","全部"],["chips","点数"],["mult","倍率"],["hold","留牌"],["gold","金币"],["tide","潮能"]]:
+			var kb=harbor_action(spec[1],func():
+				atlas_kind=spec[0]
+				open("atlas")
+			,kbar,"upgrade" if atlas_kind==spec[0] else "plain")
+			kb.face_height=34
+			kb.font_size=14
+			kb.custom_minimum_size=Vector2(54,42)
+		atlas_count_label=txt("",15,table.MINT)
+		atlas_results=VBoxContainer.new()
+		atlas_results.add_theme_constant_override("separation",8)
+		atlas_results.size_flags_horizontal=SIZE_EXPAND_FILL
+		list.add_child(atlas_results)
+		atlas_filter_refresh()
 	elif current=="tools" or current=="builds":
 		var ranked=ranked_builds()
 		if current=="builds":
@@ -945,19 +1235,24 @@ func settle():
 			var names=[]
 			for k in state.last.triggered:names.append(m.relics[k][0])
 			txt("船具    "+"  ·  ".join(names))
-		go("复盘上手","review")
+		harbor_action("复盘上手",open.bind("review"),list,"plain","arrow").face_height=46
+	if g.status=="victory" and not state.practice:
+		var endless=harbor_panel(list,Color("142c36"),BRASS,3,10)
+		var estack=harbor_stack(endless,4)
+		fixed_label(estack,"无尽海已开启",17,BRASS)
+		txt("进入港口后可继续挑战：保留全部船具、牌库、牌型等级与金币，目标分逐段提高。",15,IVORY,estack)
 	if state.unlocked:txt("解锁成就    "+"、".join(state.unlocked),17,table.MINT)
 	if win and guide_active() and int(g.leg)==0:
 		var tip_panel=harbor_panel(list,Color("1a2a24"),Color("c9a25c"),3,10)
 		txt("新手提示：过关赚到金币了！点下方「进入港口」买件船具或升级牌型，让下一段更轻松。",15,Color("f3dfad"),tip_panel)
 	if state.practice:
-		go("选择其他计分演示","demos")
-		row("退出演示",table.start_session.bind(false),true,footer)
+		harbor_action("选择其他计分演示",open.bind("demos"),list,"plain").face_height=46
+		harbor_action("退出演示",table.start_session.bind(false),footer,"sail")
 	if win and not state.practice:
-		row("进入港口",table.command.bind("store"),true,footer)
+		harbor_action("进入港口",table.command.bind("store"),footer,"sail")
 	elif not state.practice:
-		row("重新出航",open.bind("fleet"),true,footer)
-	go("航海战绩","journal")
+		harbor_action("重新出航",open.bind("fleet"),footer,"sail")
+	harbor_action("航海战绩",open.bind("journal"),list,"plain","cup").face_height=46
 
 # Harbor components share the game's engraved icon language and text hierarchy.
 # Buttons keep normal mouse/keyboard actions. Passing native touch-mouse events
@@ -1069,12 +1364,12 @@ func quiet_scroll():
 	scroll.follow_focus=true
 	var bar=scroll.get_v_scroll_bar()
 	for s in ["scroll","scroll_focus"]:
-		bar.add_theme_stylebox_override(s,style(Color.TRANSPARENT,Color.TRANSPARENT,2))
+		bar.add_theme_stylebox_override(s,style(Color("0d223088"),Color.TRANSPARENT,2))
 	for s in ["grabber","grabber_highlight","grabber_pressed"]:
-		var thumb=style(Color("51717d"),Color.TRANSPARENT,0)
+		var thumb=style(Color("7ba8b8") if s=="grabber" else Color("a8d2e0"),Color.TRANSPARENT,0)
 		thumb.set_border_width_all(0)
-		thumb.set_corner_radius_all(1)
-		thumb.set_content_margin_all(1.5)
+		thumb.set_corner_radius_all(3)
+		thumb.set_content_margin_all(3.0)
 		bar.add_theme_stylebox_override(s,thumb)
 
 func flat_port():
@@ -1278,7 +1573,11 @@ func product_card(item):
 	fixed_label(grade,item.title,23,IVORY)
 	var tier=fixed_label(grade,item.badge,18 if item.relic else 16,item.tint.lightened(.1))
 	tier.size_flags_vertical=SIZE_SHRINK_CENTER
+	if item.relic and item.key in fresh_relics:
+		var nb=harbor_panel(grade,Color("163d3d"),table.MINT,0,3)
+		fixed_label(nb,"新",13,table.MINT)
 	var abstract=txt(item.detail,18,PALE,about)
+	abstract.custom_minimum_size.y=44
 	abstract.max_lines_visible=2
 	abstract.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	abstract.add_theme_constant_override("line_spacing",-1)
@@ -1415,10 +1714,32 @@ func route_option(index:int,name:String,detail:String,icon:String,tone:Color):
 	harbor_icon("arrow",content,24,tone)
 	strip(list,1,LINE)
 
+func buy_lesson_with_toast(i,fee,op,args,dest):
+	var old_lv=int(g.levels[i])
+	if table.command(op,args,dest):
+		pending_toast=""
+		notice("已升级 %s 至等级 %d（-%d 金币）"%[m.hands[i][0],old_lv+1,fee],table.MINT)
+
+func reroll_with_toast(fee,locked_count):
+	var prev=[]
+	for it in g.stock:
+		if it and it.type=="relic":prev.append(it.k)
+	last_stock_relics=prev
+	if table.command("reroll",[],"supplies"):
+		var added=[]
+		for it in table.g.stock:
+			if it and it.type=="relic" and not (it.k in prev):added.append(it.k)
+		fresh_relics=added
+		pending_toast=""
+		var note="已刷新货架（-%d 金币"%fee
+		note+=("，保留 %d 件已锁）"%locked_count) if locked_count else "）"
+		open("supplies")
+		notice(note,table.MINT)
+
 func lesson_row(i,fee,op,args,dest):
 	var base=state.bases[i]
 	upgrade_card(m.hands[i][0],"牌型  ·  等级 %d"%g.levels[i],"deck",fee,
-		table.command.bind(op,args,dest) if g.coins>=fee else Callable(),"金币不足",base)
+		buy_lesson_with_toast.bind(i,fee,op,args,dest) if g.coins>=fee else Callable(),"金币不足",base)
 
 func harbor_category(name,description,key):
 	var crate=key=="chest"
@@ -1437,7 +1758,7 @@ func supplies():
 	frame("港口商店",state.port+"   ·   %d 金币   ·   船具 %d / %d"%[g.coins,g.items.size(),state.slots])
 	var shelf=harbor_section("船具  ·  %d 件在售"%shop.stockGroups.relic.size(),"已锁 %d，离港保留"%shop.locked if shop.locked else "")
 	var full=shop.locked==6
-	var reroll=harbor_action("全部已锁" if full else "刷新  %d 金币"%shop.refresh,table.command.bind("reroll",[],"supplies") if not full and g.coins>=shop.refresh else Callable(),shelf,"link","refresh")
+	var reroll=harbor_action("全部已锁" if full else "刷新  %d 金币"%shop.refresh,reroll_with_toast.bind(int(shop.refresh),int(shop.locked)) if not full and g.coins>=shop.refresh else Callable(),shelf,"link","refresh")
 	reroll.size_flags_horizontal=SIZE_SHRINK_END
 	reroll.custom_minimum_size.x=141
 	reroll.font_size=17
@@ -1579,11 +1900,11 @@ func lab_filter(value):
 
 func score_demos():
 	frame("计分演示","开发者版   ·   不保存，也不计成就")
-	txt("使用固定牌局，退出会回到自己的开发者航程。")
-	row("普通一手   ·   10 分",table.start_session.bind("single"),true)
-	row("五船具连锁   ·   乘风破浪",table.start_session.bind("high"))
-	row("长连锁   ·   166 个计分步骤",table.start_session.bind("long"))
-	if state.practice:row("退出演示",table.start_session.bind(false),true,footer)
+	txt("使用固定牌局，退出会回到自己的开发者航程。",16,Color("d1e2e7"))
+	harbor_action("普通一手   ·   10 分",table.start_session.bind("single"),list,"sail").face_height=48
+	harbor_action("五船具连锁   ·   乘风破浪",table.start_session.bind("high"),list,"plain").face_height=46
+	harbor_action("长连锁   ·   166 个计分步骤",table.start_session.bind("long"),list,"plain").face_height=46
+	if state.practice:harbor_action("退出演示",table.start_session.bind(false),footer,"sail")
 
 func yard_view(card,target,cb=Callable(),chosen=false):
 	var tile=YardCard.new()
@@ -1834,6 +2155,47 @@ func yard_deck():
 func yard_comparison(change,op):
 	var rail=harbor_line(list,14)
 	rail.alignment=BoxContainer.ALIGNMENT_CENTER
+	if op=="copy":
+		var src_col=harbor_stack(rail,4)
+		src_col.size_flags_horizontal=SIZE_SHRINK_CENTER
+		src_col.custom_minimum_size.x=110
+		txt("原牌",17,table.LIGHT,src_col).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		yard_view(change.before,src_col)
+		var mid=CenterContainer.new()
+		mid.mouse_filter=MOUSE_FILTER_IGNORE
+		mid.custom_minimum_size=Vector2(44,118)
+		rail.add_child(mid)
+		var mstack=harbor_stack(mid,2)
+		fixed_label(mstack,"+1",20,BRASS).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		harbor_icon("arrow",mstack,24,BRASS).size_flags_horizontal=SIZE_SHRINK_CENTER
+		var dst_col=harbor_stack(rail,4)
+		dst_col.size_flags_horizontal=SIZE_SHRINK_CENTER
+		dst_col.custom_minimum_size.x=136
+		txt("牌库新增副本",17,table.MINT,dst_col).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		var stack_holder=Control.new()
+		stack_holder.custom_minimum_size=Vector2(114,128)
+		stack_holder.mouse_filter=MOUSE_FILTER_IGNORE
+		dst_col.add_child(stack_holder)
+		var back_card=YardCard.new()
+		back_card.table=table
+		back_card.card=change.before
+		back_card.position=Vector2(0,0)
+		back_card.size=Vector2(78,118)
+		back_card.mouse_filter=MOUSE_FILTER_IGNORE
+		stack_holder.add_child(back_card)
+		var front_card=YardCard.new()
+		front_card.table=table
+		front_card.card=change.after
+		front_card.chosen=true
+		front_card.position=Vector2(28,10)
+		front_card.size=Vector2(78,118)
+		front_card.mouse_filter=MOUSE_FILTER_IGNORE
+		stack_holder.add_child(front_card)
+		var badge=harbor_panel(stack_holder,Color("113335ee"),table.MINT,0,2)
+		badge.position=Vector2(66,0)
+		badge.mouse_filter=MOUSE_FILTER_IGNORE
+		fixed_label(badge,"+1",14,table.MINT)
+		return
 	var entries=[["改造前" if op!="rescue" else "打捞牌",change.before],["改造后",change.after]]
 	for idx in 2:
 		if idx==1:
@@ -1853,6 +2215,43 @@ func yard_comparison(change,op):
 			blank.custom_minimum_size.y=118
 			blank.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			blank.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+
+func exchange_confirm_page():
+	var slot=int(arg.slot)
+	var idx=int(arg.index)
+	var offer_k=str(arg.offer_k)
+	var option=arg.option
+	var offer=g.stock[slot]
+	back_key="exchange"
+	back_arg=slot
+	frame("确认卖出并换装",m.relics[offer_k][0]+"   ·   换后余 %d 金币"%option.balance)
+	var old_card=harbor_panel(list,Color("24161a"),Color("b86762"),3,12)
+	var oline=harbor_line(old_card,12)
+	harbor_icon(option.old,oline,56,Color.WHITE,true)
+	var oinfo=harbor_stack(oline,3)
+	txt("将卖出："+m.relics[option.old][0],19,Color("ffc8bd"),oinfo)
+	txt("售回 +%d 金币（计入出售次数）"%option.sale,15,BRASS,oinfo)
+	if option.finish:
+		txt("提示：原「%s」镀层将消失"%m.foils[int(option.finish)][0],15,Color("ff9e8e"),oinfo)
+	if option.ok and option.tide<g.tide:
+		txt("提示：潮能上限变化，当前潮能将降至 %d"%option.tide,15,Color("ffba94"),oinfo)
+	var arrow_c=CenterContainer.new()
+	arrow_c.mouse_filter=MOUSE_FILTER_IGNORE
+	arrow_c.custom_minimum_size.y=26
+	list.add_child(arrow_c)
+	harbor_icon("arrow",arrow_c,22,BRASS)
+	var new_card=harbor_panel(list,Color("102a38"),table.MINT,3,12)
+	var nline=harbor_line(new_card,12)
+	harbor_icon(offer_k,nline,56,Color.WHITE,true)
+	var ninfo=harbor_stack(nline,3)
+	txt("将买入："+m.relics[offer_k][0],19,table.MINT,ninfo)
+	txt(m.relics[offer_k][2],15,IVORY,ninfo)
+	if offer:txt("花费 %d 金币   ·   放在末位"%int(offer.price),15,BRASS,ninfo)
+	var bal_box=harbor_panel(list,Color("0d2230"),LINE,0,10)
+	txt("当前 %d 金币  ›  换后 %d 金币"%[g.coins,option.balance],17,BRASS if option.balance>=0 else Color("ff9e8e"),bal_box)
+	harbor_action("返回",back,footer,"plain")
+	var confirm_b=harbor_action("确认卖出并换装",table.command.bind("exchange",[slot,idx,offer_k,option.old],"supplies") if option.ok else Callable(),footer,"danger")
+	confirm_b.face_width=232
 
 func yard_apply(args):
 	var previous=yard_selected
@@ -1879,19 +2278,22 @@ func harbor():
 			back_key="supplies"
 			var offer=g.stock[arg]
 			frame("换装比较",m.relics[offer.k][0]+"    ·    %d 金币"%offer.price)
-			txt("先出售一件船具，再买入新船具并放在末位。出售计入次数，原镀层不会保留。")
+			txt("点选一件已装船具进入换装确认，确认前不会卖出或扣款。",16,Color("d1e2e7"))
 			var comparison=table.rules.request("exchangePreview",[arg])
 			if comparison.has("error"):
-				txt(comparison.error)
+				var ebox=harbor_panel(list,Color("2e191e"),Color("e5968b"),0,12)
+				txt(comparison.error,16,Color("ffd0c4"),ebox)
 				return
 			for i in comparison.exchange.size():
 				var option=comparison.exchange[i]
 				var detail="售回 %d 金币   ·   "%option.sale
-				detail+="售出并换装，余 %d 金币"%option.balance if option.balance>=0 else "差 %d 金币"%abs(option.balance)
+				detail+="点此确认卖出并换装（余 %d 金币）"%option.balance if option.balance>=0 else "差 %d 金币"%abs(option.balance)
 				if option.finish:detail+="\n失去 "+m.foils[int(option.finish)][0]+" 镀层"
 				if option.ok and option.tide<g.tide:detail+="   ·   潮能降至 %d"%option.tide
 				gear_row(option.old,m.relics[option.old][0]+"   ·   "+detail+"\n"+m.relics[option.old][2],
-					table.command.bind("exchange",[arg,i,offer.k,option.old],"supplies") if option.ok else Callable())
+					open.bind("exchange_confirm",{"slot":arg,"index":i,"offer_k":offer.k,"option":option}) if option.ok else Callable())
+		"exchange_confirm":
+			exchange_confirm_page()
 		"services":
 			frame("港口商店",state.port+"   ·   %d 金币   ·   船具 %d / %d"%[g.coins,g.items.size(),state.slots])
 			var workshop=harbor_line(list,6)
@@ -1926,38 +2328,64 @@ func harbor():
 					harbor_icon("compass",gline,30,table.MINT)
 					var ginfo=harbor_stack(gline,2)
 					fixed_label(ginfo,license[0],19,IVORY)
-					fixed_label(ginfo,license[2],15,PALE)
+					txt(license[2],15,Color("b6cfd6"),ginfo)
 					fixed_label(gline,"已获得",15,table.MINT)
 				else:upgrade_card(license[0],license[2],"compass",int(license[1]),table.command.bind("license",[i],"services") if g.coins>=license[1] else Callable())
 		"event":
 			var event=m.events[int(shop.event)]
 			frame(event[0])
-			txt(event[1])
+			var desc_box=harbor_panel(list,Color("0f2839"),Color("2f5569"),0,12)
+			txt(event[1],17,IVORY,desc_box)
 			if shop.event==0:
-				for i in g.items.size():act("交出   "+m.relics[g.items[i]][0],"encounter",[i])
+				if g.items.is_empty():
+					var empty_box=harbor_panel(list,Color("2e191e"),Color("e5968b"),0,12)
+					txt("当前未装备船具，无法交出交换，可点下方返回港口。",16,Color("ffd0c4"),empty_box)
+				else:
+					for i in g.items.size():
+						var eb=harbor_action("交出   "+m.relics[g.items[i]][0],table.command.bind("encounter",[i]),list,"plain")
+						eb.face_height=46
 			elif shop.event==2:
-				for i in 4:act(m.suitsCN[i],"encounter",[i])
-			else:act("接受奇遇","encounter",[0],"",true)
-			if shop.event==3:act("驶入险道","next",["risk"])
+				for i in 4:
+					var sb=harbor_action(m.suitsCN[i],table.command.bind("encounter",[i]),list,"plain")
+					sb.face_height=46
+			elif shop.event==3:
+				var st_box=harbor_panel(list,Color("0d2230"),LINE,0,10)
+				txt("当前金币 %d   ·   当前潮能 %d / %d"%[g.coins,g.tide,state.cap],16,BRASS,st_box)
+				var blocked_reason=""
+				if g.coins<2:blocked_reason="金币不足（需 2 金币，当前 %d 金币）"%g.coins
+				elif g.tide>=int(state.cap):blocked_reason="潮能已满（%d / %d），无需再换，请直接返回或驶入险道"%[g.tide,state.cap]
+				if blocked_reason!="":
+					var rbox=harbor_panel(list,Color("2e191e"),Color("e5968b"),0,10)
+					txt(blocked_reason,16,Color("ffd0c4"),rbox)
+				var accept_label="接受奇遇"
+				if g.coins<2:accept_label="金币不足（需 2）"
+				elif g.tide>=int(state.cap):accept_label="潮能已满 %d/%d"%[g.tide,state.cap]
+				var ab=harbor_action(accept_label,table.command.bind("encounter",[0]) if blocked_reason=="" else Callable(),list,"sail")
+				ab.face_height=50
+				var rb=harbor_action("驶入险道",table.command.bind("next",["risk"]),list,"danger")
+				rb.face_height=46
+			else:
+				var ob=harbor_action("接受奇遇",table.command.bind("encounter",[0]),list,"sail")
+				ob.face_height=50
 		"yard":yard_deck()
 		"alter":
 			var card=g.deck[arg]
-			frame("改造这张牌",card_name(card)+"   ·   余 %d 次改造   ·   %d 金币"%[maxi(0,int(shop.repairs-g.repairs)),g.coins])
+			frame("改造这张牌",card_name(card)+"   ·   余 %d 次   ·   %d 金币"%[maxi(0,int(shop.repairs-g.repairs)),g.coins])
 			back_key="yard"
 			var offer=card_offer() if not card.foil else null
-			var preview_box=harbor_panel(list,Color("0f2839"),Color("2f5266"),0,12)
-			var preview=harbor_line(preview_box,16)
+			var preview_box=harbor_panel(list,Color("0f2839"),Color("2f5266"),0,9)
+			var preview=harbor_line(preview_box,14)
 			yard_view(card,preview,Callable(),true)
-			var summary=harbor_stack(preview,5)
+			var summary=harbor_stack(preview,3)
 			summary.size_flags_vertical=SIZE_SHRINK_CENTER
-			fixed_label(summary,"三栏词条（可同时保留）",16,BRASS)
+			fixed_label(summary,"三栏词条（可同时保留）",15,BRASS)
 			var f_idx=int(card.foil)
 			var t_idx=int(card.get("temper",0))
 			var m_idx=int(card.get("mark",0))
-			fixed_label(summary,"加成："+(m.foils[f_idx][0] if f_idx else "无"),16,Color("ffe7a8") if f_idx else PALE)
-			fixed_label(summary,"强化："+(m.tempers[t_idx][0] if t_idx else "无"),16,table.MINT if t_idx else PALE)
-			fixed_label(summary,"印记："+(m.marks[m_idx][0] if m_idx else "无"),16,Color("e5beff") if m_idx else PALE)
-			section_head("词条改造","三栏互不覆盖")
+			fixed_label(summary,"加成："+(m.foils[f_idx][0] if f_idx else "无"),15,Color("ffe7a8") if f_idx else PALE)
+			fixed_label(summary,"强化："+(m.tempers[t_idx][0] if t_idx else "无"),15,table.MINT if t_idx else PALE)
+			fixed_label(summary,"印记："+(m.marks[m_idx][0] if m_idx else "无"),15,Color("e5beff") if m_idx else PALE)
+			section_head("词条改造","互不覆盖")
 			for op in ["enchant","temper","mark"]:
 				var fee=shop.yardCosts[op]
 				var special=op=="enchant" and offer!=null
@@ -1969,15 +2397,17 @@ func harbor():
 				if op=="enchant" and f_idx:cur_text=m.foils[f_idx][0]
 				elif op=="temper" and t_idx:cur_text=m.tempers[t_idx][0]
 				elif op=="mark" and m_idx:cur_text=m.marks[m_idx][0]
-				var sub_text=("当前 "+cur_text+"  ·  特惠「"+m.foils[int(offer.k)][0]+"」不占次数") if special else ("当前 "+cur_text+("  ·  占 1 次改造" if allowed else "  ·  次数已用完"))
-				var panel=harbor_panel(list,Color("162e3a") if special else Color("0f2839"),Color("c9a25c") if special else Color("28485c"),3 if special else 0,10)
+				var sub_text=("当前 "+cur_text+" · 特惠免次数") if special else ("当前 "+cur_text+(" · 占 1 次" if allowed else " · 次数用完"))
+				var panel=harbor_panel(list,Color("162e3a") if special else Color("0f2839"),Color("c9a25c") if special else Color("28485c"),3 if special else 0,7)
 				var line=harbor_line(panel,10)
-				var info=harbor_stack(line,2)
+				var info=harbor_stack(line,1)
 				info.size_flags_vertical=SIZE_SHRINK_CENTER
-				fixed_label(info,YARD_NAMES[op],19,BRASS if special else IVORY)
+				fixed_label(info,YARD_NAMES[op],18,BRASS if special else IVORY)
 				txt(sub_text,14,table.MINT if special else PALE,info)
 				var btn=price_button(line,cb,"选择" if allowed else "已用完",fee,YARD_NAMES[op],"upgrade")
-			section_head("牌面与牌库")
+				btn.custom_minimum_size=Vector2(btn.custom_minimum_size.x,56)
+				btn.face_height=40
+			section_head("牌面与牌库","牌库 %d 张（24～80）"%g.deck.size())
 			var grid_ops=GridContainer.new()
 			grid_ops.columns=2
 			grid_ops.add_theme_constant_override("h_separation",10)
@@ -1987,16 +2417,21 @@ func harbor():
 			for op in ["rank","dye","copy","remove"]:
 				var fee=shop.yardCosts[op]
 				var used_up=fee==null
-				var allowed=not used_up and g.repairs<shop.repairs
+				var at_min=op=="remove" and g.deck.size()<=24
+				var at_max=op=="copy" and g.deck.size()>=80
+				var allowed=not used_up and not at_min and not at_max and g.repairs<shop.repairs
 				var can_buy=allowed and g.coins>=fee
 				var cb=open.bind("yard_confirm" if op in ["remove","copy"] else "repair",[op,arg]) if can_buy else Callable()
 				var cap=YARD_NAMES[op]
 				if used_up:cap+=" · 已用"
-				elif not allowed:cap+=" · 无次数"
+				elif at_min:cap+=" · 24张下限"
+				elif at_max:cap+=" · 80张上限"
+				elif g.repairs>=shop.repairs:cap+=" · 无次数"
 				var b=harbor_action(cap,cb,grid_ops,"danger" if op=="remove" else "plain")
 				if fee!=null and allowed:b.amount=str(int(fee))
 				b.face_height=46
-				b.font_size=17
+				b.font_size=16
+				b.custom_minimum_size=Vector2(75,58)
 		"repair":
 			var op=arg[0]
 			var id=arg[1]
@@ -2048,7 +2483,12 @@ func harbor():
 			frame("确认移除" if op=="remove" else "确认改造")
 			var result=table.rules.request("yardPreview",arg)
 			if result.has("error"):
-				txt(result.error)
+				var ebox=harbor_panel(list,Color("2e191e"),Color("e5968b"),3,12)
+				var err_stack=harbor_stack(ebox,4)
+				fixed_label(err_stack,"无法完成此改造",19,Color("ffd0c4"))
+				txt(result.error,16,IVORY,err_stack)
+				var cur_box=harbor_panel(list,Color("0f2839"),LINE,0,10)
+				txt("当前金币：%d   ·   牌库：%d 张（24～80）   ·   余 %d 次改造"%[g.coins,g.deck.size(),maxi(0,int(shop.repairs-g.repairs))],15,BRASS,cur_box)
 				return
 			var change=result.yard
 			var heading_text=card_name(change.before)
@@ -2058,6 +2498,10 @@ func harbor():
 			else:heading_text+="  到  "+card_name(change.after)
 			heading(heading_text)
 			yard_comparison(change,op)
+			if op in ["copy","rescue","remove"] and change.has("deckBefore"):
+				var ddelta=int(change.deckAfter)-int(change.deckBefore)
+				var dsign=("+%d"%ddelta) if ddelta>0 else str(ddelta)
+				txt("牌库数量：%d 张  ›  %d 张（%s）"%[change.deckBefore,change.deckAfter,dsign],17,table.MINT if ddelta>0 else Color("ffba94"))
 			if op in ["enchant","offer"]:
 				txt(card_effect(change.after.foil),20,table.MINT)
 				if op=="offer":txt("本港特惠 · 不占改造次数。",17,BRASS)
@@ -2065,8 +2509,8 @@ func harbor():
 				for i in 4:
 					if change.suitsBefore[i]!=change.suitsAfter[i]:
 						txt("%s   %d 张  到  %d 张"%[m.suitsCN[i],change.suitsBefore[i],change.suitsAfter[i]])
-			txt("花费 %d 金币   ·   确认后剩余 %d 金币"%[change.fee,change.coins])
-			txt("本局永久生效   ·   本港还剩 %d 次改造"%change.remaining)
+			txt("花费 %d 金币   ·   确认后剩余 %d 金币"%[change.fee,change.coins],16,IVORY)
+			txt("本局永久生效   ·   本港还剩 %d 次改造"%change.remaining,16,Color("d1e2e7"))
 			var finish=harbor_action("确认移除" if op=="remove" else "确认改造",yard_apply.bind(arg),list,"danger" if op=="remove" else "upgrade")
 			finish.amount=str(change.fee)
 			finish.face_width=240

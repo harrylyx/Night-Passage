@@ -9,6 +9,7 @@ var enabled = true
 var cursor = 0
 var paper = 0
 var last_hit = ""
+var last_play_time = {}
 var audio_active = true
 var gesture_required = false
 var audio_unlocked = true
@@ -225,43 +226,51 @@ func aftershock():
 	play("impactBell_heavy_000",-13.,1.42)
 	play("chord",-12.,1.5)
 
+func can_play_cat(cat: String, min_gap_ms: int) -> bool:
+	var now=Time.get_ticks_msec()
+	var prev=int(last_play_time.get(cat,-9999))
+	if now-prev<min_gap_ms:return false
+	last_play_time[cat]=now
+	return true
+
 func reward(tier, intense:=false):
-	play("drum",-10.+tier,1.26-.13*tier)
+	stop_pending()
+	play("drum",-7.5+tier*.8,1.18-.11*tier)
 	play("impactWood_light_001",-12.,.8-.08*tier)
-	play("pluck",-16.,1.)
 	if tier>0:
-		play("chord",-13.+tier,1.)
-		play("impactBell_heavy_000",-21.+tier*1.7,1.37-.09*tier)
+		play("chord",-11.+tier*.8,1.)
+		play("impactBell_heavy_000",-18.+tier*1.4,1.32-.08*tier)
 		play("splash_04",-22.+tier*2.2,.98)
 	if tier>=2:
-		play("chord",-17.+tier,2.)
-		play("boom",-10.+tier*.8,.94-.06*tier)
+		play("chord",-14.+tier*.8,2.)
+		play("boom",-8.5+tier*.7,.92-.05*tier)
 		play("splash_07",-14.+tier*.8,.78)
 		play("crack",-16.+tier*.8,1.02)
 	if tier>=3 or intense:
-		play("horn",-11.,1.0)
-		play("chime",-10.,2.0)
-		play("chord",-12.,2.5)
+		play("horn",-9.5,1.0)
+		play("chime",-9.5,2.0)
+		play("chord",-11.,2.5)
 		play("splash_01",-11.,.85)
-		play("impactBell_heavy_000",-13.,1.1)
+		play("impactBell_heavy_000",-11.,1.06)
 
 func clear_fanfare(tier: int, is_victory:=false):
-	play("impactBell_heavy_000",-10.,1.05)
+	stop_pending()
+	play("impactBell_heavy_000",-9.,1.02)
 	play("shatter",-11.,1.15)
-	play("drum",-9.,.92)
-	play("chime",-9.,1.0)
-	schedule_play(.048,"chime",-8.5,1.25992)
-	schedule_play(.096,"chime",-8.0,1.49831)
-	schedule_play(.144,"chime",-7.0,2.0)
-	schedule_play(.144,"chord",-9.0,1.0)
-	schedule_play(.144,"chipLay1",-12.0,1.35,.04)
+	play("drum",-7.5,.88)
+	play("chime",-8.5,1.0)
+	schedule_play(.048,"chime",-8.0,1.25992)
+	schedule_play(.096,"chime",-7.5,1.49831)
+	schedule_play(.144,"chime",-6.5,2.0)
+	schedule_play(.144,"chord",-8.0,1.0)
+	schedule_play(.144,"chipLay1",-11.5,1.35,.04)
 	if tier>=2 or is_victory:
-		schedule_play(.195,"chime",-7.5,2.24492)
-		schedule_play(.195,"horn",-10.0,1.0)
+		schedule_play(.195,"chime",-7.0,2.24492)
+		schedule_play(.195,"horn",-9.0,1.0)
 
 func deposit(tier):
-	play("chipLay1",-14.,1.25,.04)
-	play("pluck",-18.,2. if tier>0 else 1.5)
+	play("chipLay1",-13.,1.25,.04)
+	play("pluck",-17.,2. if tier>0 else 1.5)
 
 func pulse(step,index,rapid=false,surge=1.0):
 	var src=step.get("source")
@@ -271,36 +280,41 @@ func pulse(step,index,rapid=false,surge=1.0):
 	var note=minf(3.35,PENT[deg%5]*pow(2.0,minf(2.4,float(oct)*.65)))
 	if surge>=1.5:
 		note=minf(3.6,note*(1.0+minf(.16,log(surge)*.07)))
-	var level=-4. if rapid else 0.
+	var level=-5.5 if rapid else -1.5
 	if index==0 and not src:
 		play("impactWood_light_000",-12.,.81)
-		play("drum",-14.,1.59)
+		play("drum",-13.,1.59)
 		return
 	if src:
-		if last_hit==src:
-			play("metalClick",-16.+level,1.14,.074)
-		elif src in ["glass","light","bottle","star","twins","mirror","lantern","beacon"]:
-			play("impactGlass_light_000",-16.+level,.95)
-		elif src in ["helm","owl","rope","sail","net","hook","sharkfin","cask"]:
-			play("impactWood_light_000",-14.+level,.8)
-		else:
-			play("impactMetal_medium_000",-17.+level,1.04)
+		if can_play_cat("gear",42):
+			if last_hit==src:
+				play("metalClick",-16.+level,1.14,.074)
+			elif src in ["glass","light","bottle","star","twins","mirror","lantern","beacon"]:
+				play("impactGlass_light_000",-14.+level,.96)
+			elif src in ["helm","owl","rope","sail","net","hook","sharkfin","cask"]:
+				play("impactWood_light_000",-12.5+level,.82)
+			else:
+				play("impactMetal_medium_000",-15.+level,1.05)
 	elif id!=null:
-		play("impactWood_light_00"+str(index%2),-17.+level,.75+.18*minf(note,2.5))
+		if can_play_cat("card",45):
+			play("impactWood_light_00"+str(index%2),-19.+level,.78+.16*minf(note,2.5))
 	elif step.name in ["破浪","乘风","雷鸣炮","五件齐鸣"]:
-		play("splash_01",-20.,1.17)
-		play("drum",-13.,1.14)
-		play("boom",-14.,1.06)
+		if can_play_cat("surge",55):
+			play("splash_01",-19.,1.17)
+			play("drum",-12.,1.14)
+			play("boom",-13.,1.06)
 	else:
-		play("impactGlass_light_001",-20.+level,1.11)
-	if surge>=1.5:
-		play("impactBell_heavy_000",-20.+level+minf(surge,4.),1.45)
+		if can_play_cat("card",45):
+			play("impactGlass_light_001",-20.+level,1.11)
+	if surge>=1.5 and can_play_cat("surge",55):
+		play("impactBell_heavy_000",-18.+level+minf(surge,3.5),1.48)
 		if surge>=2.5 and not rapid:
-			play("crack",-17.,1.18)
-	if index>=10 or surge>=2.0:
-		play("chime",-20.+level+minf(surge,3.),minf(2.6,note*.62))
+			play("crack",-16.5,1.18)
+	if (index>=10 or surge>=2.0) and can_play_cat("chime",55):
+		play("chime",-21.+level+minf(surge,2.5),minf(2.6,note*.62))
 	last_hit=src if src else ""
-	play("pluck",-15.+level,note)
+	if can_play_cat("pluck",38):
+		play("pluck",-17.+level,note)
 
 func fade_out():
 	audio_active=false

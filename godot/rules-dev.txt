@@ -1167,6 +1167,52 @@ const respond = (() => {
     if(!F.sell(draft,index)||!F.buy(draft,slot))return null
     return draft
   }
+  function yardError(type,id,value) {
+    if(g.status!=='store')return '当前不在港口，无法改造'
+    if(type==='offer'){
+      const it=g.stock[value],c=g.deck[id]
+      if(!Number.isInteger(value)||it?.type!=='foil')return '本港特惠已售出或不存在'
+      if(!Number.isInteger(id)||!c)return '请先选择一张有效的牌'
+      if(c.foil)return '此牌已有加成，请选择素面牌'
+      if(g.coins<it.price)return `金币不足：需 ${it.price} 金币，当前 ${g.coins} 金币`
+      return '请检查金币、加成和所选的牌'
+    }
+    if(!Object.hasOwn(F.costs,type))return '未知改造'
+    if(type==='dye'&&g.dyes)return '本港已改过一次花色，下港可再改'
+    const fee=F.yardCost(g,type)
+    const maxR=F.repairs(g)
+    if(g.repairs>=maxR)return `本港改造次数已用完（${g.repairs}/${maxR}）`
+    if(fee!==null&&g.coins<fee)return `金币不足：需 ${fee} 金币，当前 ${g.coins} 金币`
+    if(type==='remove'&&g.deck.length<=24)return `牌库已达下限 24 张（当前 ${g.deck.length} 张），无法继续移除`
+    if(['copy','rescue'].includes(type)&&g.deck.length>=80)return `牌库已达上限 80 张（当前 ${g.deck.length} 张），无法继续增加`
+    const c=g.deck[id]
+    if(!Number.isInteger(id)||!c)return '请先选择一张有效的牌'
+    if(type==='rank'&&c.r===value)return '目标与当前牌面相同，请重新选择'
+    if(type==='dye'&&c.s===value)return '目标与当前牌面相同，请重新选择'
+    if(type==='enchant'&&c.foil===value)return '目标与当前牌面相同，请重新选择'
+    if((type==='mark'||type==='temper')&&(c[type]||0)===value)return '目标与当前牌面相同，请重新选择'
+    return '条件不足，请检查金币、牌库与改造次数'
+  }
+  function encounterError(value) {
+    if(g.status!=='store')return '当前不在港口'
+    if(g.eventDone)return '本港奇遇已处理'
+    const id=F.eventId(g)
+    if(id===0&&g.items.length===0)return '当前未装备船具，无法交出'
+    if(id===0&&(!Number.isInteger(value)||!g.items[value]))return '请选择一件已装备的船具'
+    if(id===2&&(!Number.isInteger(value)||!F.suits[value]))return '请选择一种有效的花色'
+    if(id===3){
+      if(g.coins<2)return `金币不足：需 2 金币，当前 ${g.coins} 金币`
+      if(g.tide>=F.cap(g))return `潮能已满（${g.tide}/${F.cap(g)}），无需再换`
+    }
+    return '当前无法处理此奇遇'
+  }
+  function rerollError() {
+    if(g.status!=='store')return '当前不在港口'
+    if(g.stock.filter(it=>it?.locked).length===6)return '货架已全部锁定，无法刷新'
+    const fee=F.refreshCost(g)
+    if(g.coins<fee)return `金币不足：刷新需 ${fee} 金币`
+    return '当前无法刷新货架'
+  }
   function yardPreview(args) {
     const [type,id,value]=args
     if(type!=='offer'&&!Object.hasOwn(F.costs,type))return {error:'未知改造'}
@@ -1174,11 +1220,12 @@ const respond = (() => {
     const draft=clone(g)
     if(type==='offer'){
       if(!Number.isInteger(value)||draft.stock[value]?.type!=='foil'||!Number.isInteger(id)||!F.buy(draft,value,id))
-        return {error:'请检查金币、加成和所选的牌'}
-    }else if(!F.yard(draft,type,id,value))return {error:'条件不足，请检查金币、牌库与改造次数'}
+        return {error:yardError(type,id,value)}
+    }else if(!F.yard(draft,type,id,value))return {error:yardError(type,id,value)}
     const suits=deck=>F.suits.map((_,i)=>deck.filter(c=>c.s===i).length)
     return {yard:{before,after:type==='remove'?null:type==='rescue'||type==='copy'?draft.deck.at(-1):draft.deck[id],
       coins:draft.coins,fee:g.coins-draft.coins,suitsBefore:suits(g.deck),suitsAfter:suits(draft.deck),
+      deckBefore:g.deck.length,deckAfter:draft.deck.length,
       remaining:F.repairs(draft)-draft.repairs}}
   }
   function handle({op,args:a=[]}){
@@ -1217,7 +1264,11 @@ const respond = (() => {
       prefs[a[0]]=a[1]
     }else if(actions.has(op)){
       const result=F[op](g,...a)
-      if(!result) return {error:op==='discard'?F.discardError(g,a[0]):op==='play'?F.preview(g,...a)?.err||'请选 1～5 张牌':'条件不足，请检查金币、空位或可用次数'}
+      if(!result){
+        const msg=op==='discard'?F.discardError(g,a[0]):op==='play'?F.preview(g,...a)?.err||'请选 1～5 张牌':
+          op==='encounter'?encounterError(a[0]):op==='yard'?yardError(a[0],a[1],a[2]):op==='reroll'?rerollError():'条件不足，请检查金币、空位或可用次数'
+        return {error:msg}
+      }
       if(op==='play'){hand=result;last=formatHand(result)}
     }else return {error:'未知操作'}
     if(!practice)unlocked=journal.update(g,hand,!!a[1]).unlocked

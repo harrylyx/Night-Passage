@@ -236,24 +236,28 @@ static func factor(t,text,side,hit,age,wind,heat:=0.0,surge:=1.0):
 		pulse=exp(-13.*age)*(1.+.6*sin(37.*age))
 		if surge>=1.5:pulse*=1.+minf(.55,(surge-1.)*.22)
 	var distance=29.+wind*(19.+8.*h)-wind*wind*(32.+6.*h)
-	var scale=Vector2(1.+(.15+.09*h)*pulse,1.+(.28+.14*h)*pulse)*(1.-(.39+.08*h)*wind*wind)
+	var raw_w=t.NUM.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,45).x
+	var fit=minf(1.0,192.0/maxf(raw_w,1.0))
+	var scale=Vector2(1.+(.15+.09*h)*pulse,1.+(.28+.14*h)*pulse)*(1.-(.39+.08*h)*wind*wind)*fit
 	var jitter=Vector2.ZERO
 	if hit and age<.12 and (h>.35 or surge>=1.5):
-		var j=(1.-age/.12)*(2.+4.5*h)
+		var j=(1.-age/.12)*(1.6+3.2*h)
 		jitter=Vector2(sin(age*290.+side),cos(age*340.))*j
 	if h>=.72:
-		var buzz=(h-.72)*7.0
+		var buzz=(h-.72)*5.0
 		jitter+=Vector2(sin(t.display_clock*95.+side),cos(t.display_clock*112.))*buzz
 	var center=t.score_center() if t.has_method("score_center") else CENTER
 	var p=center+Vector2(side*distance,-5.*pulse+3.*wind)+jitter
 	t.xform(p,0.,scale)
-	var x=-184 if side<0 else 0
+	var box_w=maxf(108.0,minf(204.0,raw_w+22.0))
+	var x=-box_w if side<0 else 0
 	var align=HORIZONTAL_ALIGNMENT_RIGHT if side<0 else HORIZONTAL_ALIGNMENT_LEFT
 	if h>.2 or (hit and pulse>.15):
-		var glow_alpha=(.2+.35*h)*maxf(pulse,.38)
-		t.label(text,x,1,184,45,Color(hot_tint,glow_alpha),t.NUM,align)
-	t.label(text,x,3,184,45,t.INK,t.NUM,align)
-	t.label(text,x,0,184,45,hot_tint.lerp(t.CREAM,minf(1.,(.56+.24*h)*pulse)),t.NUM,align)
+		var glow_alpha=(.16+.28*h)*maxf(pulse,.32)
+		t.label(text,x,1,box_w,45,Color(hot_tint,glow_alpha),t.NUM,align)
+	for off in [Vector2(-2,0),Vector2(2,0),Vector2(0,-2),Vector2(0,3)]:
+		t.label(text,x+off.x,off.y,box_w,45,t.INK,t.NUM,align)
+	t.label(text,x,0,box_w,45,hot_tint.lerp(t.CREAM,minf(1.,(.52+.24*h)*pulse)),t.NUM,align)
 	t.normal()
 
 static func total(t,text,age,tier,heat:=0.0,aftershock_age:=-9.0):
@@ -301,7 +305,8 @@ static func total(t,text,age,tier,heat:=0.0,aftershock_age:=-9.0):
 		t.xform(pos+Vector2(s2,0),tilt,scale)
 		t.label(text,x,0,width+4,62,Color("ffe088",(1.-aftershock_age/.14)*.55),t.NUM)
 	t.xform(pos,tilt,scale)
-	t.label(text,x,5,width+4,62,t.INK,t.NUM)
+	for off in [Vector2(-2,0),Vector2(2,0),Vector2(0,-2),Vector2(0,5)]:
+		t.label(text,x+off.x,off.y,width+4,62,t.INK,t.NUM)
 	t.label(text,x,2,width+4,62,Color("1c6c7d").lerp(Color("a87424"),.5+h*.25),t.NUM)
 	t.label(text,x,0,width+4,62,t.GOLD.lerp(t.CREAM,.22+.78*shine),t.NUM)
 	t.normal()

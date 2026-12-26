@@ -40,6 +40,7 @@ var surf_rect: ColorRect
 var _last_water_rect: ColorRect
 var stage_height := 960.0
 var vfx_add: Control
+var score_fg: Control
 var shock_rect: ColorRect
 var shock_mat: ShaderMaterial
 
@@ -111,7 +112,7 @@ func set_embedded_stage(enabled: bool):
 	if bg_rect:
 		bg_rect.visible = not enabled
 
-func setup_vfx_overlays(add_draw_callable: Callable):
+func setup_vfx_overlays(add_draw_callable: Callable, fg_draw_callable: Callable = Callable()):
 	vfx_add = Control.new()
 	vfx_add.position = Vector2.ZERO
 	vfx_add.size = Vector2(540,960)
@@ -121,6 +122,13 @@ func setup_vfx_overlays(add_draw_callable: Callable):
 	vfx_add.material = mat
 	vfx_add.draw.connect(add_draw_callable)
 	add_child(vfx_add)
+	if fg_draw_callable.is_valid():
+		score_fg = Control.new()
+		score_fg.position = Vector2.ZERO
+		score_fg.size = Vector2(540,960)
+		score_fg.mouse_filter = MOUSE_FILTER_IGNORE
+		score_fg.draw.connect(fg_draw_callable)
+		add_child(score_fg)
 	shock_rect = ColorRect.new()
 	shock_rect.position = Vector2.ZERO
 	shock_rect.size = Vector2(540,960)

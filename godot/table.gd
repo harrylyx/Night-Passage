@@ -62,6 +62,7 @@ var rings = []
 var bolts = []
 var crescents = []
 var shockwaves = []
+var float_tags = []
 var shake_trauma = 0.0
 var shake_pos = Vector2.ZERO
 var shake_vel = Vector2.ZERO
@@ -251,7 +252,7 @@ func _ready():
 		action.pressed.connect(table_action.bind(i))
 		commands.append(action)
 		add_child(action)
-	setup_vfx_overlays(draw_vfx_add)
+	setup_vfx_overlays(draw_vfx_add, draw_score_fg)
 	add_child(pages)
 	var options = OS.get_cmdline_user_args()
 	demo = rules.dev() and "--demo" in options
@@ -533,6 +534,7 @@ func clear_vfx():
 	bolts.clear()
 	crescents.clear()
 	shockwaves.clear()
+	float_tags.clear()
 	shake_trauma=0.
 	shake_pos=Vector2.ZERO
 	shake_vel=Vector2.ZERO
@@ -568,6 +570,8 @@ func clear_vfx():
 		shock_rect.visible=false
 	if vfx_add:
 		vfx_add.queue_redraw()
+	if score_fg:
+		score_fg.queue_redraw()
 
 func finish():
 	var kept={}
@@ -868,6 +872,11 @@ func build_beats(steps):
 		result.append(step)
 	return result
 
+func push_float_tag(pos: Vector2, text: String, tint: Color):
+	if text.is_empty():return
+	if float_tags.size()>=6:float_tags.pop_front()
+	float_tags.append({"p":pos,"text":text,"tint":tint,"age":0.0,"dur":0.58})
+
 func strike():
 	previous_beat=beat if not beat.is_empty() else visual_beats[0]
 	beat=visual_beats[step_index]
@@ -904,19 +913,24 @@ func strike():
 		spawn_bolt(Vector2(210.+fx_rand()*120.,ly_banner_top+1.),Vector2(270.,ly_banner_bot-2.),Color("70f2ff"),.24,2.2)
 	var gear=src and src in g.items
 	var special=beat.name in ["五件齐鸣","破浪","雷鸣炮","乘风"]
+	var short_add=str(beat.get("add",""))
+	var tag_tint=Impact.MULT if beat.b!=previous_beat.b else BLUE
 	if id!=null and cards.has(int(id)):
 		cards[int(id)].hit=time
+		var card_pos=cards[int(id)].seat.origin if cards[int(id)].has("seat") else cards[int(id)].p
+		if short_add:push_float_tag(card_pos+Vector2(0,-66.),short_add,tag_tint)
 		if not prefs.calm:
-			var card_pos=cards[int(id)].seat.origin if cards[int(id)].has("seat") else cards[int(id)].p
-			var ctint=Impact.MULT if beat.b!=previous_beat.b else BLUE
-			spawn_burst(card_pos+Vector2(0,-24),5+int(score_heat*8.),95.+score_heat*75.,ctint,"spark")
+			spawn_burst(card_pos+Vector2(0,-24),5+int(score_heat*8.),95.+score_heat*75.,tag_tint,"spark")
 	if gear:
 		gear_time[src]=time
+		var gpos=gear_center(g.items.find(src))
+		if short_add:push_float_tag(gpos+Vector2(0,42.),short_add,gear_tone(src))
 		if not prefs.calm:
-			spawn_burst(gear_center(g.items.find(src)),6+int(score_heat*8.),115.+score_heat*70.,gear_tone(src),"spark")
+			spawn_burst(gpos,6+int(score_heat*8.),115.+score_heat*70.,gear_tone(src),"spark")
 	if special:
 		for k in g.items:gear_time[k]=time
 		burst_time=time
+		if short_add:push_float_tag(score_center()+Vector2(0,-48.),beat.name+" "+short_add,GOLD)
 		add_shake(.26+.14*score_heat)
 		add_flash(.20,GOLD)
 		spawn_ring(score_center(),245.,.38,GOLD,4.8,.42)
@@ -938,6 +952,7 @@ func strike():
 		spawn_ring(score_center(),150.+50.*maxf(score_heat,wave_mult_scale),.28,Color("68f4ff"),2.8,.44)
 		spawn_crescent(score_center()+Vector2(0,-4),85.+45.*wave_mult_scale,0.,.26,Color("68f4ff"),Vector2(1.1,.6))
 		spawn_wave_splash(score_center(),10+int(maxf(score_heat,wave_mult_scale)*10.),175.+50.*wave_mult_scale,Color("7ef6ff"),.95+.65*wave_mult_scale)
+		wait+=.025
 		if surge>=2. and not rapid:
 			wait+=.045
 			if not prefs.calm:
@@ -1126,6 +1141,11 @@ func _process(delta):
 		shockwaves[i].age+=dt
 		if shockwaves[i].age>=shockwaves[i].dur:shockwaves.remove_at(i)
 		i-=1
+	i=float_tags.size()-1
+	while i>=0:
+		float_tags[i].age+=dt
+		if float_tags[i].age>=float_tags[i].dur:float_tags.remove_at(i)
+		i-=1
 	if not prefs.calm and not menu_open and phase in ["score","windup","crest"]:
 		spawn_spray(dt,score_heat,wave_mult_scale)
 	# Critically-damped spring camera impulse + subtle micro-tremor.
@@ -1227,6 +1247,7 @@ func _process(delta):
 			_:submit(ev[1])
 	queue_redraw()
 	if vfx_add:vfx_add.queue_redraw()
+	if score_fg:score_fg.queue_redraw()
 
 func gear_texture(key):
 	return gear_stamp(key,int(meta.quality[key]))
@@ -1287,9 +1308,9 @@ func draw_vfx_add():
 			var fade=1.-a/.33
 			var pos=gear_center(i)
 			var gs=78.+26.*(1.-fade)
-			vfx_add.draw_texture_rect(glow_t,Rect2(pos-Vector2.ONE*gs*.5,Vector2.ONE*gs),false,Color(gear_tone(key).lerp(CREAM,.35),.55*fade*fade))
+			vfx_add.draw_texture_rect(glow_t,Rect2(pos-Vector2.ONE*gs*.5,Vector2.ONE*gs),false,Color(gear_tone(key).lerp(CREAM,.35),.42*fade*fade))
 	if phase in ["crest","collect"]:
-		Impact.draw_rays(vfx_add,glow_t,score_center(),time-digits_time,result_tier,maxf(peak_heat,score_heat))
+		Impact.draw_rays(vfx_add,glow_t,score_center(),time-digits_time,result_tier,minf(.72,maxf(peak_heat,score_heat)))
 	for cr in crescents:
 		var u=clampf(cr.age/cr.dur,0.,1.)
 		var r=lerpf(18.,cr.max_r,1.-pow(1.-u,2.8))
@@ -1330,6 +1351,103 @@ func draw_vfx_add():
 			var len_s=pt.size*(1.8+pt.v.length()*.022)*fade
 			vfx_add.draw_line(pt.p,pt.p-vel*len_s,Color(pt.tint,fade),maxf(1.2,pt.size*.55*fade),true)
 	vfx_add.draw_set_transform(Vector2.ZERO)
+
+# Foreground layer rendered above additive VFX so digits and trigger tags stay sharp.
+func draw_score_fg():
+	if not g or menu_open or not score_fg:return
+	var sk=ly_score_h/122.0
+	if phase in ["score","windup","crest","collect"]:
+		var caption=""
+		var caption_tint=CREAM
+		if phase in ["crest","collect"]:
+			caption="本手得分  ·  "+meta.hands[int(hand.h)][0]
+			if hand.crest:caption+="  ·  破浪"
+			caption_tint=GOLD
+			var as_age=(time-aftershock_time) if aftershock_time>=0. else -9.
+			Impact.total(score_fg_proxy(),hand.total,time-digits_time,result_tier,maxf(peak_heat,score_heat if not prefs.calm else 0.),as_age)
+		else:
+			var current=beat if beat else visual_beats[0]
+			var prev=previous_beat if previous_beat else current
+			caption=current.name+"   "+current.get("add","")
+			if current.get("count",1)>1:caption+="   ·   合并 %d 步"%current["count"]
+			caption_tint=Impact.MULT if current.b!=prev.b else (GOLD if current.get("source") else CREAM)
+			var a=time-pulse_time
+			var wind=clampf((time-since)/maxf(.001,next_step-since),0.,1.) if phase=="windup" else 0.
+			var fraction=clampf(a/.066,0.,1.)
+			var left=rolled(prev.a,current.left,current.a,fraction)
+			var right=rolled(prev.b,current.right,current.b,fraction)
+			var h_show=score_heat if not prefs.calm else 0.
+			var proxy=score_fg_proxy()
+			Impact.factor(proxy,left,-1,step_index==1 or current.a!=prev.a,a,wind,h_show,current_surge)
+			Impact.factor(proxy,right,1,step_index==1 or current.b!=prev.b,a,wind,h_show,current_surge)
+			proxy.label("×",250,ly_score_center+1.,40,roundi(31+10*wind+6.*h_show),GOLD.lerp(CREAM,wind*.5),NUM)
+		var pill_w=clampf(big.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+36.,196.,496.)
+		var pill_y=ly_score_top+97.*sk-14.
+		var pill_r=Rect2(270.-pill_w*.5,pill_y,pill_w,28.)
+		var bw=pill_r.size.x-16.
+		var fsize=18
+		while big.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x>bw and fsize>14:fsize-=1
+		var baseline=Vector2(pill_r.position.x+8.,pill_r.get_center().y+baseline_offset(big,fsize))
+		for off in [Vector2(-1.5,0),Vector2(1.5,0),Vector2(0,-1.5),Vector2(0,2.0)]:
+			score_fg.draw_string(big,baseline+off,caption,HORIZONTAL_ALIGNMENT_CENTER,bw,fsize,INK)
+		score_fg.draw_string(big,baseline,caption,HORIZONTAL_ALIGNMENT_CENTER,bw,fsize,caption_tint)
+	for ft in float_tags:
+		var u=clampf(ft.age/ft.dur,0.,1.)
+		var alpha=1.-u*u
+		var py=ft.p.y-24.*(1.-pow(1.-u,2.5))
+		var tw=NUM.get_string_size(ft.text,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x+20.
+		var rect=Rect2(ft.p.x-tw*.5,py-14.,tw,26.)
+		var baseline=Vector2(rect.position.x,rect.get_center().y+baseline_offset(NUM,19))
+		for off in [Vector2(-1.5,0),Vector2(1.5,0),Vector2(0,-1.5),Vector2(0,2.0)]:
+			score_fg.draw_string(NUM,baseline+off,ft.text,HORIZONTAL_ALIGNMENT_CENTER,tw,19,Color(INK,alpha))
+		score_fg.draw_string(NUM,baseline,ft.text,HORIZONTAL_ALIGNMENT_CENTER,tw,19,Color(ft.tint,alpha))
+
+class ScoreFgProxy:
+	var canvas: Control
+	var host
+	var BLUE: Color
+	var GOLD: Color
+	var CREAM: Color
+	var INK: Color
+	var NUM
+	var display_clock: float
+	func _init(c,h):
+		canvas=c;host=h
+		BLUE=h.BLUE;GOLD=h.GOLD;CREAM=h.CREAM;INK=h.INK;NUM=h.NUM
+		display_clock=h.display_clock
+	func score_center() -> Vector2:
+		return host.score_center()
+	func xform(p,rot,sc):
+		canvas.draw_set_transform(p+host.shake_offset,rot,sc)
+	func normal():
+		canvas.draw_set_transform(host.shake_offset)
+	func box(rect,bg,edge=Color.TRANSPARENT,rad=8,bw=1):
+		var st=StyleBoxFlat.new()
+		st.bg_color=bg
+		if edge.a>0.:
+			st.border_color=edge
+			st.set_border_width_all(bw)
+		st.set_corner_radius_all(rad)
+		canvas.draw_style_box(st,rect)
+	func rule(a,b,col,w=1.):
+		canvas.draw_line(a,b,col,w,true)
+	func jewel(p,r,col=null):
+		var c=GOLD if col==null else col
+		canvas.draw_colored_polygon(PackedVector2Array([p+Vector2(0,-r),p+Vector2(r,0),p+Vector2(0,r),p+Vector2(-r,0)]),c)
+	func glint(p,r,col):
+		canvas.draw_line(p+Vector2(-r,0),p+Vector2(r,0),col,1.4,true)
+		canvas.draw_line(p+Vector2(0,-r),p+Vector2(0,r),col,1.4,true)
+	func label(s,x,y,w,sz,col,font=null,align=HORIZONTAL_ALIGNMENT_CENTER):
+		var f=host.big if font==null else font
+		s=str(s)
+		var length=f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x
+		if length>w:sz=maxi(10,int(sz*w/length))
+		var baseline=Vector2(x,y+host.baseline_offset(f,sz))
+		canvas.draw_string(f,baseline,s,align,w,sz,col)
+
+func score_fg_proxy():
+	score_fg.draw_set_transform(shake_offset)
+	return ScoreFgProxy.new(score_fg,self)
 
 func draw_top():
 	var dev=rules.dev()
@@ -1431,6 +1549,8 @@ func draw_tools():
 				draw_arc(Vector2.ZERO,side*(.34+.32*(1.-fade*fade)),0.,TAU,36,Color(color.lerp(CREAM,.55),.75*fade),2.2*fade,true)
 				Impact.sparks(self,Vector2(0,-17),a,color,7,32.)
 				lit=1.+.35*fade*fade
+			if phase=="score" and beat and beat.get("source")==key:
+				box(r.grow(2.),Color.TRANSPARENT,GOLD,10,2)
 			var extent=Vector2.ONE*(side-10)
 			draw_texture_rect(gear_texture(key),Rect2(-extent*.5,extent),false,Color(lit,lit,lit))
 			if g.finish.has(key):
@@ -1468,25 +1588,8 @@ func draw_score():
 		for x in [17,523]:jewel(Vector2(x,y),4)
 	var caption=""
 	var caption_color=CREAM
-	if phase in ["crest","collect"]:
-		caption="本手得分  ·  "+meta.hands[int(hand.h)][0]
-		if hand.crest:caption+="  ·  破浪"
-		var as_age=(time-aftershock_time) if aftershock_time>=0. else -9.
-		Impact.total(self,hand.total,time-digits_time,result_tier,maxf(peak_heat,score_heat if not prefs.calm else 0.),as_age)
-	elif phase in ["score","windup"]:
-		var current=beat if beat else visual_beats[0]
-		var prev=previous_beat if previous_beat else current
-		caption=current.name+"   "+current.get("add","")
-		if current.get("count",1)>1:caption+="   ·   合并播放 %d 步"%current["count"]
-		var a=time-pulse_time
-		var wind=clampf((time-since)/maxf(.001,next_step-since),0.,1.) if phase=="windup" else 0.
-		var fraction=clampf(a/.066,0.,1.)
-		var left=rolled(prev.a,current.left,current.a,fraction)
-		var right=rolled(prev.b,current.right,current.b,fraction)
-		var h_show=score_heat if not prefs.calm else 0.
-		Impact.factor(self,left,-1,step_index==1 or current.a!=prev.a,a,wind,h_show,current_surge)
-		Impact.factor(self,right,1,step_index==1 or current.b!=prev.b,a,wind,h_show,current_surge)
-		label("×",250,ly_score_center+1.,40,roundi(31+10*wind+6.*h_show),GOLD.lerp(CREAM,wind*.5),NUM)
+	if phase in ["crest","collect","score","windup"]:
+		return
 	elif preview:
 		var title=meta.hands[int(preview.h)][0]
 		label(title,35,ly_score_top+39.*sk,158,26,CREAM,big,HORIZONTAL_ALIGNMENT_LEFT)
@@ -1680,35 +1783,36 @@ func draw_card(id):
 	xform(position_on_table,angle,Vector2(squeeze*maxf(flip,.03),squeeze))
 	var f=int(card.foil)
 	var ink=RED if card.s in [1.,3.] else DARK
-	var col=[Color("fcf2d7"),Color("d5e4ed"),Color("ffe4a3"),Color("e1f8ed"),Color("e9faff"),Color("b4eae8"),Color("ffcab0")][f]
-	var edge=GOLD if selected else Color("efe3c6")
-	var accent=Color("c8ae84") if f==0 else [GOLD,HAIR,Color("be883f"),Color("68aabb"),BLUE,Color("248c93"),RED][f]
-	box(Rect2(r.position+Vector2(0,shadow),r.size),Color("010d1b78"),Color.TRANSPARENT,12)
-	box(Rect2(r.position+Vector2(0,4),r.size),Color("c9b994") if not selected else Color("d89246"),Color.TRANSPARENT,10)
-	box(r,col,edge,10,2)
+	var col=[Color("fbf9f3"),Color("d5e4ed"),Color("ffe4a3"),Color("e1f8ed"),Color("e9faff"),Color("b4eae8"),Color("ffcab0")][f]
+	var edge=GOLD if selected else Color("dcd6c8")
+	var accent=Color("c8ae8450") if f==0 else Color([GOLD,HAIR,Color("be883f"),Color("68aabb"),BLUE,Color("248c93"),RED][f],.55)
+	box(Rect2(r.position+Vector2(0,5.+4.*lift),r.size),Color("020c1620"),Color.TRANSPARENT,9)
+	box(Rect2(r.position+Vector2(0,2.5+2.5*lift),r.size),Color("020c1648"),Color.TRANSPARENT,8)
+	box(r,col,edge,8,2 if selected else 1)
 	if turn<.5 and motion>.5:
-		box(r.grow(-3),DARK,GOLD,8,2)
+		box(r.grow(-3),DARK,GOLD,6,1)
 		symbol("compass",Vector2.ZERO,53,GOLD)
 		normal()
 		return
-	box(r.grow(-5),Color.TRANSPARENT,accent,7)
+	box(r.grow(-5),Color.TRANSPARENT,accent,5,1)
 	var rank=rank_of(card.r)
 	label(rank,left+10,-37,rank_width(rank,w),34,ink,NUM)
 	pip(card.s,Vector2(left+24,-8),20,ink)
 	pip(card.s,Vector2(13,14),55,ink)
 	if card.r>=11:symbol("crown",Vector2(13,-22),22,accent)
 	elif f==0:jewel(Vector2(w*.5-21,-42),4,accent)
+	var has_extra=card.get("mark",0) or card.get("temper",0)
 	if f:
-		label(meta.foils[f][0],left+8,45,w-16,12,ink,small,HORIZONTAL_ALIGNMENT_LEFT)
+		label(meta.foils[f][0],left+6,35 if has_extra else 46,w-12,11 if has_extra else 12,ink,small)
 		var sweep=fmod(time*.63+id*.073,2.8)
 		if sweep<1. and not prefs.calm:
 			var y=-52+sweep*90.
 			draw_colored_polygon(PackedVector2Array([Vector2(left+6,y+11),Vector2(-left-6,y-7),Vector2(-left-6,y+8),Vector2(left+6,y+22)]),Color(1,1,1,.27))
 		glint(Vector2(w*.5-20,-41),7+2*sin(time*4+id)*motion,accent)
-	if card.get("mark",0) or card.get("temper",0):
+	if has_extra:
 		var descr=meta.tempers[int(card.get("temper",0))][0] if card.get("temper") else ""
 		if card.get("mark"):descr+=meta.marks[int(card.mark)][0]
-		label(descr,left+34,46,w-41,11,ink)
+		label(descr,left+6,49 if f else 46,w-12,10 if f else 11,ink,small)
 	if selected:
 		var scoring = is_scoring_card(id)
 		draw_circle(Vector2(-left-11,-51),11,GOLD if scoring else BLUE,true,-1.,true)
@@ -1723,6 +1827,7 @@ func draw_card(id):
 	if fade<1.:box(r,Color(INK,1.-fade),Color.TRANSPARENT,10)
 	if staged and hit<.22:
 		Impact.card_hit(self,hit,w,GOLD,score_heat if not prefs.calm else 0.)
+		box(r.grow(2.),Color.TRANSPARENT,Color(GOLD,.9),11,2)
 	elif selected and not prefs.calm and phase=="idle" and time-c.tapped<.16:
 		var u=(time-c.tapped)/.16
 		var p=Vector2(left+9+(w-18)*u,58)

@@ -79,6 +79,25 @@ static func plate(table,w:int,h:int,kind,base):
 			xml+='<path d="M%d %dH%d" stroke="#081c29" opacity=".62"/>'%[r+1,h-3,w-r-1]
 	return table.svg(id,xml+"</svg>")
 
+static func round_plate(table,radius:int,base:bool,kind="plain"):
+	var id="key-round-%s-%s-%d"%[kind,base,radius]
+	if id in table.tex:return table.tex[id]
+	var size_i=(radius+3)*2
+	var c=size_i*0.5
+	var pal=["345363","203c50","162f40","213d4c","8fb0b4","375462","071623"]
+	if kind=="close":pal=["39505e","223949","172936","243a49","a7b8b6","3c5360","081620"]
+	var xml='<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">'%[size_i*3,size_i*3,size_i,size_i]
+	xml+='<defs><linearGradient id="ra" x2="0" y2="1"><stop stop-color="#%s"/><stop offset=".30" stop-color="#%s"/><stop offset=".85" stop-color="#%s"/><stop offset="1" stop-color="#%s"/></linearGradient>'%pal.slice(0,4)
+	xml+='<linearGradient id="rb" x2=".94" y2=".29"><stop stop-color="#%s"/><stop offset=".28" stop-color="#%s"/><stop offset=".55" stop-color="#%s"/><stop offset=".82" stop-color="#%s"/><stop offset="1" stop-color="#%s"/></linearGradient></defs>'%[pal[4],pal[5],pal[4],pal[5],pal[4]]
+	if base:
+		xml+='<circle cx="%.1f" cy="%.1f" r="%.1f" fill="#%s" stroke="#040e15" stroke-width="1.6"/>'%[c,c,float(radius)-0.6,pal[6]]
+		xml+='<path d="M%.1f %.1f A%.1f %.1f 0 0 0 %.1f %.1f" stroke="#%s" fill="none" stroke-opacity=".55" stroke-width="1.0"/>'%[c-radius*0.72,c+radius*0.55,radius-1.6,radius-1.6,c+radius*0.72,c+radius*0.55,pal[2]]
+	else:
+		xml+='<circle cx="%.1f" cy="%.1f" r="%.1f" fill="url(#ra)" stroke="url(#rb)" stroke-width="1.5"/>'%[c,c,float(radius)-0.8]
+		xml+='<path d="M%.1f %.1f A%.1f %.1f 0 0 1 %.1f %.1f" stroke="#fff4c2" fill="none" opacity=".42" stroke-width="1.1"/>'%[c-radius*0.72,c-radius*0.42,radius-2.2,radius-2.2,c+radius*0.72,c-radius*0.42]
+		xml+='<circle cx="%.1f" cy="%.1f" r="%.1f" fill="none" stroke="#081c29" stroke-opacity=".48" stroke-width="0.9"/>'%[c,c,float(radius)-3.2]
+	return table.svg(id,xml+"</svg>")
+
 static func surface(canvas,table,rect,kind,travel,over=false):
 	var base=rect
 	var depth=4 if kind=="sail" else (0 if kind=="disabled" else 3)
@@ -92,12 +111,20 @@ static func surface(canvas,table,rect,kind,travel,over=false):
 func _draw():
 	if not table:return
 	var hover=is_hovered() and not disabled
-	if role=="helm":
-		draw_circle(size*.5,23,Color("163449e8") if hover else Color("0b2037db"),true,-1.,true)
-		draw_arc(size*.5,23.,0.,TAU,36,Color("f4cb83") if hover else Color("52728588"),1.2,true)
-	if role=="close":
-		draw_circle(size*.5,20,Color("1b3a4ee8") if hover else Color("0e2536cc"),true,-1.,true)
-		draw_arc(size*.5,20.,0.,TAU,32,Color("f4cb83") if hover else Color("52728588"),1.2,true)
+	var lift=travel if not table.prefs.calm else 0.
+	if role=="helm" or role=="close":
+		var rad=23 if role=="helm" else 21
+		var pad=rad+3
+		var c=size*.5
+		var depth=3 if not disabled else 0
+		var base_rect=Rect2(c.x-pad,c.y-pad+depth-1,pad*2,pad*2)
+		var face_rect=Rect2(c.x-pad,c.y-pad+round(depth*lift)-1,pad*2,pad*2)
+		draw_texture_rect(round_plate(table,rad,true,role),base_rect,false)
+		var rtint=Color(1.12,1.12,1.10) if hover else Color.WHITE
+		if disabled:rtint=Color(.68,.72,.75)
+		draw_texture_rect(round_plate(table,rad,false,role),face_rect,false,rtint.lerp(Color(.85,.83,.82),lift))
+		if hover:
+			draw_arc(face_rect.get_center(),float(rad)-0.5,0.,TAU,36,Color("f4cb83cc"),1.2,true)
 	var gold=role=="sail"
 	var danger=role=="danger"
 	var price=amount!=""
@@ -106,7 +133,6 @@ func _draw():
 	var active=role=="tab" and current_tab
 	var ink=Color("291d14") if gold else (Color("ffda91") if active else (Color("ffd8ce") if danger else Color("f5ebd4")))
 	if disabled:ink=Color("8fa5ae")
-	var lift=travel if not table.prefs.calm else 0.
 	var rect=Rect2((size.x-width)*.5,round((size.y-face_height)*.5)-2,width,face_height)
 	if role in ["plain","sail","buy","upgrade","danger"]:
 		center=surface(self,table,rect,"disabled" if disabled else role,lift,hover)
@@ -118,6 +144,9 @@ func _draw():
 			halo.set_corner_radius_all(9)
 			draw_style_box(halo,rect.grow(3))
 		if table.prefs.calm and travel>0: ink=ink.lerp(Color("8e9fa2"),.44)
+	elif role in ["helm","close"]:
+		ink=Color("ffdb98") if hover else (Color("8fa5ae") if disabled else Color("f2e8d2"))
+		center.y+=round(3*lift)-1
 	else:
 		ink=Color("ffdb98") if hover or active else Color("bed1d6")
 		if role=="link":ink=Color("e9d9b9") if not disabled else Color("8298a3")

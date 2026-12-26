@@ -6,8 +6,8 @@ var chosen=false
 var badge_text=""
 var badge_color=Color("7af4de")
 var dimmed=false
-const FACES=["fcf2d7","d5e4ed","ffe4a3","e1f8ed","e9faff","b4eae8","ffcab0"]
-const ACCENTS=["c8ae84","527285","be883f","68aabb","85d1f4","248c93","c14143"]
+const FACES=["fbf9f3","d5e4ed","ffe4a3","e1f8ed","e9faff","b4eae8","ffcab0"]
+const ACCENTS=["c8ae8450","52728588","be883f88","68aabb88","85d1f488","248c9388","c1414388"]
 const TAG_BG=[Color("3c321e"),Color("1a4a42"),Color("3e264a")]
 const TAG_FG=[Color("fff0c4"),Color("c6fff0"),Color("f2dcff")]
 
@@ -45,9 +45,9 @@ func _draw():
 	var active=not disabled and get_draw_mode() in [DRAW_PRESSED,DRAW_HOVER_PRESSED]
 	var hover=not disabled and is_hovered()
 	var r=Rect2(3,4 if not active else 7,size.x-6,size.y-12)
-	fill(Rect2(r.position+Vector2(0,4),r.size),Color("050f19cc"))
-	fill(r,Color(FACES[f]).lightened(.04 if hover else 0.),9,table.GOLD if chosen else (Color("b8e8ee") if hover else Color("efe3c6")),3 if chosen else (2 if hover else 1))
-	fill(r.grow(-4),Color.TRANSPARENT,6,accent,1)
+	fill(Rect2(r.position+Vector2(0,2),r.size),Color("020c1652"),7.)
+	fill(r,Color(FACES[f]).lightened(.04 if hover else 0.),7,table.GOLD if chosen else (Color("b8e8ee") if hover else Color("dcd6c8")),2 if chosen or hover else 1)
+	fill(r.grow(-4),Color.TRANSPARENT,5,accent,1)
 	if has_focus() and table.keyboard_focus:fill(r.grow(2),Color.TRANSPARENT,9,table.BLUE,2)
 	var y=r.position.y
 	draw_string(table.NUM,Vector2(12,y+27),table.rank_of(card.r),HORIZONTAL_ALIGNMENT_LEFT,-1,24,ink)
